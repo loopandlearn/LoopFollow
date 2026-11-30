@@ -35,7 +35,7 @@ struct MealView: View {
     @State private var selectedTime: Date? = nil
     @State private var isScheduling: Bool = false
     @State private var showFatProteinOrderBanner = false
-    /// The treatments marker as the user sees it on this screen.
+    /// The treatments marker from when this screen opened.
     @State private var origin = RemoteCommandOrigin.phoneScreenAppeared()
 
     enum AlertType {

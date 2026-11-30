@@ -22,7 +22,7 @@ struct LoopAPNSBolusView: View {
     @State private var otpTimeRemaining: Int? = nil
     @State private var showOldCalculationWarning = false
     @State private var showTOTPWarning = false
-    /// The treatments marker as the user sees it on this screen.
+    /// The treatments marker from when this screen opened.
     @State private var origin = RemoteCommandOrigin.phoneScreenAppeared()
     private let otpPeriod: TimeInterval = 30
     private var otpTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()

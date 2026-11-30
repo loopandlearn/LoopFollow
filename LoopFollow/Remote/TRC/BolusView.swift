@@ -20,7 +20,7 @@ struct BolusView: View {
     @State private var alertMessage: String? = nil
     @State private var isLoading = false
     @State private var statusMessage: String? = nil
-    /// The treatments marker as the user sees it on this screen.
+    /// The treatments marker from when this screen opened.
     @State private var origin = RemoteCommandOrigin.phoneScreenAppeared()
 
     private let pushNotificationManager = PushNotificationManager()

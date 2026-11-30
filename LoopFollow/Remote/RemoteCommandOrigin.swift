@@ -3,7 +3,6 @@
 
 import Foundation
 import SwiftUI
-import UIKit
 
 /// Where a bolus or carb command was entered.
 enum RemoteCommandOrigin: Equatable {
@@ -13,7 +12,7 @@ enum RemoteCommandOrigin: Equatable {
     /// Relayed from Apple Watch, which may show older data than the phone.
     case watch
 
-    /// A phone command screen that is appearing now: it keeps the treatments marker the user sees while deciding.
+    /// A phone command screen that is opening now: it keeps the current treatments marker for as long as it stays open.
     static func phoneScreenAppeared() -> RemoteCommandOrigin {
         .phone(screenOpenedWith: Observable.shared.treatmentsKnownThroughID.value, site: .current)
     }
@@ -34,11 +33,20 @@ enum RemoteCommandOrigin: Equatable {
             return nil
         }
     }
+
+    /// A phone origin that has no marker of the current site takes `marker` from `site`; every other origin is unchanged.
+    func adoptingFirstMarker(_ marker: String?, site: MainViewController.TreatmentsSite) -> RemoteCommandOrigin {
+        guard let marker, case let .phone(screenOpenedWith, openedSite) = self,
+              screenOpenedWith == nil || openedSite != site
+        else { return self }
+        return .phone(screenOpenedWith: marker, site: site)
+    }
 }
 
 extension View {
-    /// Keeps `origin` at the treatments marker the user sees on this phone command screen: the marker when the screen
-    /// appears, and after a return to the foreground the marker of the first treatments download that follows.
+    /// Keeps `origin` at the treatments marker of the moment this phone command screen opened, through app and tab
+    /// switches, until the screen closes. A screen that opened without a marker of the current site takes the first
+    /// marker that arrives and keeps that one.
     func remoteCommandOrigin(_ origin: Binding<RemoteCommandOrigin>) -> some View {
         modifier(RemoteCommandOriginTracker(origin: origin))
     }
@@ -46,21 +54,17 @@ extension View {
 
 private struct RemoteCommandOriginTracker: ViewModifier {
     @Binding var origin: RemoteCommandOrigin
-    @State private var awaitsDownload = false
+    @State private var appeared = false
 
     func body(content: Content) -> some View {
         content
             .onAppear {
+                guard !appeared else { return }
+                appeared = true
                 origin = .phoneScreenAppeared()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-                origin = .phoneScreenAppeared()
-                awaitsDownload = true
             }
             .onReceive(Observable.shared.treatmentsKnownThroughID.$value.dropFirst()) { marker in
-                guard awaitsDownload, let marker else { return }
-                origin = .phone(screenOpenedWith: marker, site: .current)
-                awaitsDownload = false
+                origin = origin.adoptingFirstMarker(marker, site: .current)
             }
     }
 }

@@ -170,6 +170,47 @@ struct NightscoutTreatmentDeduplicationTests {
         }
     }
 
+    @Test("a phone screen that opened with a marker keeps it when later markers arrive")
+    func originKeepsMarkerFromScreenOpening() {
+        let site = MainViewController.TreatmentsSite(url: "https://a.example", token: "t", hubURL: "")
+        let seen = "6566a3c0a1b2c3d4e5f60718"
+        let origin = RemoteCommandOrigin.phone(screenOpenedWith: seen, site: site)
+
+        #expect(origin.adoptingFirstMarker("6566a3dea1b2c3d4e5f60718", site: site) == origin)
+        #expect(origin.adoptingFirstMarker(nil, site: site) == origin)
+    }
+
+    @Test("a phone screen that opened without a marker takes the first one and keeps it")
+    func originAdoptsFirstMarker() {
+        let site = MainViewController.TreatmentsSite(url: "https://a.example", token: "t", hubURL: "")
+        let first = "6566a3c0a1b2c3d4e5f60718"
+        let later = "6566a3dea1b2c3d4e5f60718"
+        let opened = RemoteCommandOrigin.phone(screenOpenedWith: nil, site: site)
+
+        #expect(opened.adoptingFirstMarker(nil, site: site) == opened)
+        let adopted = opened.adoptingFirstMarker(first, site: site)
+        #expect(adopted == .phone(screenOpenedWith: first, site: site))
+        #expect(adopted.adoptingFirstMarker(later, site: site) == adopted)
+        #expect(adopted.knownThroughID(current: later, currentSite: site) == first)
+    }
+
+    @Test("a phone screen whose marker is from another site takes the first marker of the current site")
+    func originAdoptsFirstMarkerOfCurrentSite() {
+        let site = MainViewController.TreatmentsSite(url: "https://a.example", token: "t", hubURL: "")
+        let other = MainViewController.TreatmentsSite(url: "https://b.example", token: "t", hubURL: "")
+        let origin = RemoteCommandOrigin.phone(screenOpenedWith: "6566a3c0a1b2c3d4e5f60718", site: site)
+        let first = "6566a3dea1b2c3d4e5f60718"
+
+        #expect(origin.adoptingFirstMarker(nil, site: other) == origin)
+        #expect(origin.adoptingFirstMarker(first, site: other) == .phone(screenOpenedWith: first, site: other))
+    }
+
+    @Test("a watch origin takes no marker")
+    func watchOriginAdoptsNoMarker() {
+        let site = MainViewController.TreatmentsSite(url: "https://a.example", token: "t", hubURL: "")
+        #expect(RemoteCommandOrigin.watch.adoptingFirstMarker("6566a3c0a1b2c3d4e5f60718", site: site) == .watch)
+    }
+
     @Test("commands relayed from the watch carry no marker")
     func originMarker() {
         let marker = Observable.shared.treatmentsKnownThroughID

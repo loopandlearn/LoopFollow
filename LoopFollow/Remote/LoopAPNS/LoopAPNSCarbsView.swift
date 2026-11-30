@@ -23,7 +23,7 @@ struct LoopAPNSCarbsView: View {
     @State private var alertType: AlertType = .success
     @State private var otpTimeRemaining: Int? = nil
     @State private var showTOTPWarning = false
-    /// The treatments marker as the user sees it on this screen.
+    /// The treatments marker from when this screen opened.
     @State private var origin = RemoteCommandOrigin.phoneScreenAppeared()
     private let otpPeriod: TimeInterval = 30
     private let timeAdjustmentStepMinutes = 5
