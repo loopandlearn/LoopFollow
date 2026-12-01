@@ -31,12 +31,23 @@ struct ProfileEditLimits: Decodable, Equatable {
             min.isFinite && max.isFinite && step.isFinite && step > 0 && min <= max && (max - min) / step <= 20000
         }
 
-        /// Every value from `min` to `max` in steps of `step`, rounded to the step's decimals.
+        /// `min`, the multiples of `step` between the bounds and `max`, rounded to the step's decimals: the values the
+        /// phone's picker offers when a bound is not a multiple of the step.
         var values: [Double] {
             guard isUsable else { return [] }
             let decimals = ProfileEditLimits.decimals(of: step)
-            let count = Int(((max - min) / step + 1e-9).rounded(.down))
-            return (0 ... count).map { ProfileEditLimits.round(min + Double($0) * step, decimals: decimals) }
+            let first = Int((min / step - 1e-9).rounded(.up))
+            let last = Int((max / step + 1e-9).rounded(.down))
+            var values = [ProfileEditLimits.round(min, decimals: Swift.max(decimals, ProfileEditLimits.decimals(of: min)))]
+            if first <= last {
+                for index in first ... last {
+                    let value = ProfileEditLimits.round(Double(index) * step, decimals: decimals)
+                    if abs(value - values[values.count - 1]) > ProfileEditLimits.tolerance { values.append(value) }
+                }
+            }
+            let upper = ProfileEditLimits.round(max, decimals: Swift.max(decimals, ProfileEditLimits.decimals(of: max)))
+            if abs(upper - values[values.count - 1]) > ProfileEditLimits.tolerance { values.append(upper) }
+            return values
         }
 
         func contains(_ value: Double) -> Bool {

@@ -94,6 +94,8 @@ struct NSProfile: Decodable {
     /// The weekly profile starts; an entry that can not be read is nil, and so is a value that is not a list.
     let scheduledSwitches: LenientDecoded<[LenientDecoded<ScheduledProfileSwitch>]>?
     let scheduledSwitchesFingerprint: String?
+    /// The fingerprint of each store entry, by name, as the uploader computed it.
+    let profileFingerprints: [String: String]?
 
     /// The glucose units of a store entry: its own, or the document's.
     func units(of store: Store) -> String {
@@ -117,6 +119,7 @@ struct NSProfile: Decodable {
         case profileEditLimits
         case scheduledSwitches
         case scheduledSwitchesFingerprint
+        case profileFingerprints
     }
 }
 
@@ -141,5 +144,6 @@ extension NSProfile {
         profileEditLimits = try container.decodeIfPresent(LenientDecoded<ProfileEditLimits>.self, forKey: .profileEditLimits)
         scheduledSwitches = try container.decodeIfPresent(LenientDecoded<[LenientDecoded<ScheduledProfileSwitch>]>.self, forKey: .scheduledSwitches)
         scheduledSwitchesFingerprint = try? container.decodeIfPresent(String.self, forKey: .scheduledSwitchesFingerprint)
+        profileFingerprints = try? container.decodeIfPresent([String: String].self, forKey: .profileFingerprints)
     }
 }

@@ -84,6 +84,17 @@ struct ProfileEditLimitsTests {
         #expect(ProfileEditLimits.decimals(of: 1) == 0)
     }
 
+    @Test("range values are the bounds and the multiples of the step between them, like the phone's picker")
+    func offGridBounds() throws {
+        let target = try JSONDecoder().decode(ProfileEditLimits.Range.self, from: Data(#"{"min": 87, "max": 180, "step": 5}"#.utf8))
+        #expect(target.values.prefix(3) == [87, 90, 95])
+        #expect(target.values.last == 180)
+        #expect(target.values.count == 20)
+        let suspendAbove = try JSONDecoder().decode(ProfileEditLimits.Range.self, from: Data(#"{"min": 4.94, "max": 10, "step": 0.1}"#.utf8))
+        #expect(suspendAbove.values.prefix(2) == [4.94, 5.0])
+        #expect(suspendAbove.values.last == 10)
+    }
+
     @Test("status separates hard bounds from recommended bounds")
     func status() throws {
         let limits = try Self.limits()
