@@ -309,7 +309,8 @@ struct ProfileReviewView: View {
         checking = true
         ProfileCommandFlow.fetchProfileSet { current in
             checking = false
-            guard let reason = ProfileCommandFlow.saveStaleReason(original: original, reviewedActive: isActive, current: current, remote: remote) else {
+            let shown = RemoteCommandTracker.shared.shownProfiles(current)
+            guard let reason = ProfileCommandFlow.saveStaleReason(original: original, reviewedActive: isActive, current: shown, remote: remote) else {
                 authenticateAndSend()
                 return
             }
