@@ -92,6 +92,14 @@ extension MainViewController {
 
         Observable.shared.previousAlertLastLoopTime.value = Observable.shared.alertLastLoopTime.value
 
+        if let lastDeviceStatus,
+           let loopTime = LastLoopTime.resolve(deviceStatus: lastDeviceStatus, formatter: formatter),
+           loopTime > (Observable.shared.alertLastLoopTime.value ?? 0)
+        {
+            Observable.shared.alertLastLoopTime.value = loopTime
+            Storage.shared.lastLoopTime.value = loopTime
+        }
+
         if let lastPumpRecord = lastDeviceStatus?["pump"] as? [String: AnyObject] {
             if let bolusIncrement = lastPumpRecord["bolusIncrement"] as? Double, bolusIncrement > 0 {
                 Storage.shared.bolusIncrement.value = HKQuantity(unit: .internationalUnit(), doubleValue: bolusIncrement)
@@ -106,12 +114,6 @@ extension MainViewController {
             if let clockString = lastPumpRecord["clock"] as? String,
                let lastPumpTime = formatter.date(from: clockString)?.timeIntervalSince1970
             {
-                let storedTime = Observable.shared.alertLastLoopTime.value ?? 0
-                if lastPumpTime > storedTime {
-                    Observable.shared.alertLastLoopTime.value = lastPumpTime
-                    Storage.shared.lastLoopTime.value = lastPumpTime
-                }
-
                 let reservoir = PumpReservoirResolver.resolve(
                     reservoir: lastPumpRecord["reservoir"] as? Double,
                     pumpID: lastPumpRecord["pumpID"] as? String,
@@ -188,17 +190,6 @@ extension MainViewController {
 
         // Loop - handle new data
         if let lastLoopRecord = lastDeviceStatus?["loop"] as? [String: AnyObject] {
-            // Some pumps report no `pump.clock`; without it alertLastLoopTime stays 0
-            // and the forecast anchors to epoch 0. Fall back to the loop cycle timestamp.
-            if (lastDeviceStatus?["pump"] as? [String: AnyObject])?["clock"] as? String == nil,
-               let loopTimestampString = lastLoopRecord["timestamp"] as? String,
-               let loopTimestamp = formatter.date(from: loopTimestampString)?.timeIntervalSince1970,
-               loopTimestamp > (Observable.shared.alertLastLoopTime.value ?? 0)
-            {
-                Observable.shared.alertLastLoopTime.value = loopTimestamp
-                Storage.shared.lastLoopTime.value = loopTimestamp
-            }
-
             DeviceStatusLoop(formatter: formatter, lastLoopRecord: lastLoopRecord)
 
             var oText = ""
