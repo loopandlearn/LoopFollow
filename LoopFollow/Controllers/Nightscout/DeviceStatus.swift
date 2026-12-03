@@ -6,12 +6,19 @@ import HealthKit
 import SwiftUI
 
 extension MainViewController {
+    /// Loads the newest record with loop data, and the newest record of any kind when
+    /// the last day has none.
     func webLoadNSDeviceStatus() {
-        let parameters = ["count": "1"]
+        loadNSDeviceStatus(parameters: DeviceStatusSummary.loopRecordQuery(now: Date()), fallBackToLatest: true)
+    }
+
+    private func loadNSDeviceStatus(parameters: [String: String], fallBackToLatest: Bool) {
         NightscoutUtils.executeDynamicRequest(eventType: .deviceStatus, parameters: parameters, hubPart: .devicestatus) { result in
             switch result {
             case let .success(json):
-                if let jsonDeviceStatus = json as? [[String: AnyObject]] {
+                if let jsonDeviceStatus = json as? [[String: AnyObject]], jsonDeviceStatus.isEmpty, fallBackToLatest {
+                    self.loadNSDeviceStatus(parameters: DeviceStatusSummary.latestRecordQuery, fallBackToLatest: false)
+                } else if let jsonDeviceStatus = json as? [[String: AnyObject]] {
                     DispatchQueue.main.async {
                         self.updateDeviceStatusDisplay(jsonDeviceStatus: jsonDeviceStatus)
                         Storage.shared.lastLoopingChecked.value = Date()

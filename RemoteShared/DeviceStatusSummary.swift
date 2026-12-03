@@ -16,6 +16,21 @@ struct DeviceStatusSummary: Equatable {
     /// How far ahead predictions are drawn.
     static let predictionPoints = 36
 
+    /// The newest devicestatus record from the last day with `loop` or `openaps` data.
+    /// Other uploaders, such as Nightscout Pro's LibreLinkUp connector, add records
+    /// without loop data between the loop's own.
+    static func loopRecordQuery(now: Date) -> [String: String] {
+        [
+            "find[created_at][$gte]": iso.string(from: now.addingTimeInterval(-24 * 60 * 60)),
+            "find[$or][0][loop][$exists]": "true",
+            "find[$or][1][openaps][$exists]": "true",
+            "count": "1",
+        ]
+    }
+
+    /// The newest devicestatus record of any kind, for setups without loop records.
+    static let latestRecordQuery = ["count": "1"]
+
     /// Reads a devicestatus record the way the phone does: `loop` for Loop, `openaps` for Trio.
     static func parse(_ status: [String: Any], showsCone: Bool) -> DeviceStatusSummary {
         var result = DeviceStatusSummary()
