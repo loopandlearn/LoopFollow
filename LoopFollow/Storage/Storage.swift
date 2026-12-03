@@ -133,6 +133,10 @@ class Storage {
     /// The activity `laRenewBy` belongs to.
     var laBoundActivityId = StorageValue<String>(key: "laBoundActivityId", defaultValue: "")
     var laRenewalFailed = StorageValue<Bool>(key: "laRenewalFailed", defaultValue: false)
+    /// Version, build date and commit of the build that last launched.
+    var laLastLaunchBuild = StorageValue<String>(key: "laLastLaunchBuild", defaultValue: "")
+    /// Activities that were running when a different build launched.
+    var laCarriedOverActivityIds = StorageValue<[String]>(key: "laCarriedOverActivityIds", defaultValue: [])
     var laPushToStartToken = StorageValue<String>(key: "laPushToStartToken", defaultValue: "")
     var laLastPushToStartAt = StorageValue<TimeInterval>(key: "laLastPushToStartAt", defaultValue: 0)
     var laPushToStartBackoff = StorageValue<TimeInterval>(key: "laPushToStartBackoff", defaultValue: 0)
