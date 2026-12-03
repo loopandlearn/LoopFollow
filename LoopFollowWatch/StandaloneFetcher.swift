@@ -40,7 +40,7 @@ enum StandaloneFetcher {
             "find[type][$ne]": "cal",
             "count": "400",
         ])
-        async let deviceStatus = get(credentials, "/api/v1/devicestatus.json", ["count": "1"])
+        async let deviceStatus = get(credentials, "/api/v1/devicestatus.json", DeviceStatusSummary.loopRecordQuery(now: now))
         async let treatments = get(credentials, "/api/v1/treatments.json", [
             "find[created_at][$gte]": DeviceStatusSummary.iso.string(from: since),
             "count": "500",
@@ -51,7 +51,10 @@ enum StandaloneFetcher {
             .filter { $0.sgv > 0 }
             .map { ShareGlucoseData(sgv: $0.sgv, date: $0.date / 1000, direction: $0.direction) }
             .sorted { $0.date < $1.date }
-        let status = (try? JSONSerialization.jsonObject(with: await deviceStatus) as? [[String: Any]])?.first
+        var status = (try? JSONSerialization.jsonObject(with: await deviceStatus) as? [[String: Any]])?.first
+        if status == nil, let latest = try? await get(credentials, "/api/v1/devicestatus.json", DeviceStatusSummary.latestRecordQuery) {
+            status = (try? JSONSerialization.jsonObject(with: latest) as? [[String: Any]])?.first
+        }
         let treatmentList = (try? JSONSerialization.jsonObject(with: await treatments) as? [[String: Any]]) ?? []
 
         return build(glucose: glucose, status: status.map { DeviceStatusSummary.parse($0, showsCone: base?.cone.isEmpty == false) }, treatments: treatmentList, base: base, now: now)
