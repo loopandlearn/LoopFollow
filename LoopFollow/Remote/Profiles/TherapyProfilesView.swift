@@ -11,6 +11,7 @@ struct TherapyProfilesView: View {
     @ObservedObject private var therapyProfiles = Observable.shared.therapyProfiles
     @ObservedObject private var remoteCommands = Storage.shared.remoteCommands
     @ObservedObject private var loopRemoteCommands = Storage.shared.loopRemoteCommands
+    @ObservedObject private var tracker = RemoteCommandTracker.shared
     @State private var sheet: ListSheet?
 
     /// A sheet opened from the list. It keeps the profiles it was opened with, and is attached to the list itself,
@@ -47,10 +48,10 @@ struct TherapyProfilesView: View {
                     .foregroundColor(.secondary)
             }
 
-            if let profileSet = therapyProfiles.value, !visibleProfiles(profileSet).isEmpty {
+            if let profileSet = tracker.shownProfiles(therapyProfiles.value), !visibleProfiles(profileSet).isEmpty {
                 Section(
                     header: Text("Profiles"),
-                    footer: uploadedFooter(profileSet.uploadedAt)
+                    footer: profilesFooter(profileSet)
                 ) {
                     ForEach(visibleProfiles(profileSet)) { profile in
                         NavigationLink(destination: TherapyProfilePreviewView(remote: remote, name: profile.name)) {
@@ -61,6 +62,10 @@ struct TherapyProfilesView: View {
                                     Text("Active")
                                         .font(.caption)
                                         .foregroundColor(.green)
+                                } else if let status = switchStatus(profile) {
+                                    Text(status.text(remote: remote))
+                                        .font(.caption)
+                                        .foregroundColor(status == .waiting ? .secondary : .orange)
                                 }
                             }
                         }
@@ -97,6 +102,12 @@ struct TherapyProfilesView: View {
             }
         }
         .navigationBarTitle("Remote Profiles", displayMode: .inline)
+        .onAppear { TaskScheduler.shared.rescheduleTask(id: .profile, to: Date()) }
+        .task(id: awaitsUpload) {
+            while awaitsUpload, (try? await Task.sleep(for: .seconds(Self.uploadCheckInterval))) != nil {
+                TaskScheduler.shared.rescheduleTask(id: .profile, to: Date())
+            }
+        }
         .sheet(item: $sheet) { sheet in
             switch sheet.kind {
             case let .newProfile(source):
@@ -118,12 +129,44 @@ struct TherapyProfilesView: View {
         }
     }
 
-    private func uploadedFooter(_ date: Date?) -> Text {
-        guard let date else { return Text("") }
+    /// Seconds between loads of the profiles while a confirmed switch is missing from the uploaded profiles.
+    private static let uploadCheckInterval = 15
+
+    private var awaitsUpload: Bool {
+        guard let loaded = therapyProfiles.value, let confirmed = tracker.confirmedSwitch else { return false }
+        return confirmed.isAwaitingUpload(in: loaded)
+    }
+
+    private func switchStatus(_ profile: TherapyProfile) -> ProfileSwitchRowStatus? {
+        ProfileSwitchRowStatus(state: tracker.states[remote.key(.activate, name: profile.name)], remote: remote)
+    }
+
+    private func profilesFooter(_ profileSet: TherapyProfileSet) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let waiting = visibleProfiles(profileSet).first(where: { !profileSet.isActive($0) && switchStatus($0) == .waiting }) {
+                Text("The switch to “\(waiting.name)” was sent. The list shows it as active once \(remote.appName) confirms it. Until then \(remote.appName) may still be dosing with the profile marked Active.")
+            }
+            if awaitsUpload, let confirmed = tracker.confirmedSwitch {
+                Text("\(remote.appName) confirmed the switch to “\(confirmed.name)” at \(Self.time(confirmed.confirmedAt)). Its upload to Nightscout has not arrived yet, so the rest of this list is from the upload before the switch.")
+            }
+            if let date = profileSet.uploadedAt {
+                Text("Uploaded by \(remote.appName) \(Self.dateTime(date)).")
+            }
+        }
+    }
+
+    private static func time(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
+    private static func dateTime(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.dateStyle = .short
         formatter.timeStyle = .short
-        return Text("Uploaded by \(remote.appName) \(formatter.string(from: date)).")
+        return formatter.string(from: date)
     }
 }
 
@@ -171,7 +214,7 @@ struct TherapyProfilePreviewView: View {
         remote.acceptedCommands(profileDocument: remoteCommands.value, loopDeviceStatus: loopRemoteCommands.value)
     }
 
-    private var profileSet: TherapyProfileSet? { therapyProfiles.value }
+    private var profileSet: TherapyProfileSet? { tracker.shownProfiles(therapyProfiles.value) }
 
     private var profile: TherapyProfile? { profileSet?.profile(named: name) }
 

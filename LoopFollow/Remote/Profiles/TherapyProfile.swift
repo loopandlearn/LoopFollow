@@ -112,6 +112,11 @@ struct TherapyProfileSet: Equatable {
         profile.name.caseInsensitiveCompare(activeName) == .orderedSame
     }
 
+    /// The same profiles with `name` as the active profile.
+    func withActive(_ name: String) -> TherapyProfileSet {
+        TherapyProfileSet(profiles: profiles, activeName: name, uploadedAt: uploadedAt, limits: limits, scheduledSwitches: scheduledSwitches)
+    }
+
     var activeProfile: TherapyProfile? {
         profiles.first(where: isActive)
     }
