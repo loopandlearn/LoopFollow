@@ -19,11 +19,12 @@ struct TherapyProfileTests {
         return try JSONDecoder().decode(NSProfile.Store.self, from: Data(json.utf8))
     }
 
-    static func document(_ store: [String: NSProfile.Store], active: String, limits: ProfileEditLimits? = nil) -> NSProfile {
+    static func document(_ store: [String: NSProfile.Store], active: String, limits: ProfileEditLimits? = nil, fingerprints: [String: String]? = nil) -> NSProfile {
         NSProfile(store: store, defaultProfile: active, units: "mg/dL",
                   bundleIdentifier: nil, isAPNSProduction: nil, deviceToken: nil, teamID: nil, expirationDate: nil,
                   startDate: nil, createdAt: nil, remoteCommands: nil, trioOverrides: nil, loopSettings: nil,
-                  profileEditLimits: LenientDecoded(limits), scheduledSwitches: nil, scheduledSwitchesFingerprint: nil)
+                  profileEditLimits: LenientDecoded(limits), scheduledSwitches: nil, scheduledSwitchesFingerprint: nil,
+                  profileFingerprints: fingerprints)
     }
 
     @Test("Loop lists its profile commands in its profile document")
@@ -121,6 +122,14 @@ struct TherapyProfileTests {
         let mmol = try TherapyProfile(name: "Sport", store: Self.store(units: "mmol/L", sens: 2.497_646_904_752_9, low: 5.550_747_991_045_533, high: 6.105_822_790_150_087))
         #expect(mmol.fingerprint == "f7d9520ff02af97c")
         #expect(mmol.values.units == "mmol/L")
+    }
+
+    @Test("a fingerprint the uploader sends is the one commands send back")
+    func uploadedFingerprint() throws {
+        let sport = try Self.store(units: "mg/dL", sens: 45, low: 100, high: 110)
+        let withUploaded = TherapyProfile.profiles(from: Self.document(["Default": sport, "Sport": sport], active: "Default", fingerprints: ["Sport": "0123456789abcdef"]))
+        #expect(withUploaded.first { $0.name == "Sport" }?.fingerprint == "0123456789abcdef")
+        #expect(withUploaded.first { $0.name == "Default" }?.fingerprint == "fec4f066b5a54ecd")
     }
 
     @Test("basal total weights each rate by how long it runs")
