@@ -11,12 +11,12 @@ import Foundation
 /// `openaps.enacted`: Trio re-sends its last enacted determination, so that
 /// timestamp stays put while the pump cannot be reached. Trio marks a
 /// determination enacted after every cycle that reached the pump, including
-/// cycles where no new temp basal or SMB was needed.
+/// cycles where no new temp basal or SMB was needed. Trio enacts nothing while
+/// the pump is suspended, so a suspended pump counts as not looping.
 ///
 /// `pump.clock` remains the cycle time when Trio leaves out `enacted` (open
-/// loop) or reports the pump suspended (Trio does not enact on a suspended pump
-/// and counts the cycle as done), and for every other uploader. Loop records
-/// without `pump.clock` use the loop timestamp.
+/// loop), and for every other uploader. Loop records without `pump.clock` use
+/// the loop timestamp.
 enum LastLoopTime {
     static func resolve(deviceStatus: [String: AnyObject], formatter: ISO8601DateFormatter) -> TimeInterval? {
         func time(_ value: AnyObject?) -> TimeInterval? {
@@ -27,8 +27,7 @@ enum LastLoopTime {
 
         if deviceStatus["device"] as? String == "Trio",
            let openaps = deviceStatus["openaps"] as? [String: AnyObject],
-           let enacted = openaps["enacted"] as? [String: AnyObject],
-           (pump?["status"] as? [String: AnyObject])?["suspended"] as? Bool != true
+           let enacted = openaps["enacted"] as? [String: AnyObject]
         {
             if enacted["received"] as? Bool == false { return nil }
             if let enactedTime = time(enacted["timestamp"]) { return enactedTime }

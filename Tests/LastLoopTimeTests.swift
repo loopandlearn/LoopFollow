@@ -65,9 +65,9 @@ struct LastLoopTimeTests {
         #expect(resolve(trioStatus()) == seconds(uploadedAt))
     }
 
-    @Test("Trio with a suspended pump uses the pump clock")
+    @Test("Trio with a suspended pump keeps the old enacted time")
     func trioSuspended() {
-        #expect(resolve(trioStatus(enacted: enacted(enactedAt), suspended: true)) == seconds(uploadedAt))
+        #expect(resolve(trioStatus(enacted: enacted(enactedAt), suspended: true)) == seconds(enactedAt))
     }
 
     @Test("Trio enacted that was not received gives no loop time")
