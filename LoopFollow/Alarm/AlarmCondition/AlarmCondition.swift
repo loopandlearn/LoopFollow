@@ -27,7 +27,7 @@ extension AlarmCondition {
     func passesBGLimits(alarm: Alarm, data: AlarmData) -> Bool {
         let bgReading = data.bgReadings.last?.sgv
         let haveBG = (bgReading ?? 0) > 0
-        let normalize = UnitSettingsStore.shared.normalizeToDisplayPrecision
+        let normalize = data.toDisplayPrecision
         let bgValue = normalize(Double(bgReading ?? 0))
 
         // ────────────────────────────────────

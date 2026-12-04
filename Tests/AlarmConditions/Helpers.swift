@@ -123,8 +123,9 @@ extension AlarmData {
 
     /// Builds an `AlarmData` from a list of glucose values ordered **oldest →
     /// newest** (the same order the app stores them; `bgReadings.last` is the most
-    /// recent reading). Readings are spaced 5 minutes apart ending now.
-    static func withReadings(_ sgvs: [Int]) -> Self {
+    /// recent reading). Readings are spaced 5 minutes apart ending now. `mmol`
+    /// sets the unit the BG alarms compare in; `nil` uses the selected unit.
+    static func withReadings(_ sgvs: [Int], mmol: Bool? = nil) -> Self {
         let now = Date()
         let last = sgvs.count - 1
         let readings = sgvs.enumerated().map { offset, sgv in
@@ -151,7 +152,8 @@ extension AlarmData {
             latestPumpBattery: nil,
             batteryHistory: [],
             recentCarbs: [],
-            dbSizePercentage: nil
+            dbSizePercentage: nil,
+            mmol: mmol
         )
     }
 

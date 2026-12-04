@@ -24,7 +24,7 @@ struct FastDropCondition: AlarmCondition {
         //    drop that displays as the picked rate counts (0.6 mmol/L is stored as
         //    10.81 mg/dL, but a 10 mg/dL drop displays as 0.6).
         // ────────────────────────────────
-        let normalize = UnitSettingsStore.shared.normalizeToDisplayPrecision
+        let normalize = data.toDisplayPrecision
         let dropLimit = normalize(dropPerReading)
         let recent = data.bgReadings.suffix(dropsNeeded + 1)
         let readings = Array(recent)

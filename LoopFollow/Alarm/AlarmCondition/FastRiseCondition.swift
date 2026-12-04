@@ -20,7 +20,7 @@ struct FastRiseCondition: AlarmCondition {
 
         // every forward delta must hit the threshold, compared at display precision
         // so a rise that displays as the picked rate counts
-        let normalize = UnitSettingsStore.shared.normalizeToDisplayPrecision
+        let normalize = data.toDisplayPrecision
         let riseLimit = normalize(rise)
         return zip(recent.dropFirst(), recent).allSatisfy {
             normalize(Double($0 - $1)) >= riseLimit

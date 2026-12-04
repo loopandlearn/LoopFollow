@@ -33,7 +33,7 @@ struct LowBGCondition: AlarmCondition {
         guard let belowBG = alarm.belowBG else { return false }
         guard let latest = data.bgReadings.last, latest.sgv > 0 else { return false }
 
-        let normalize = UnitSettingsStore.shared.normalizeToDisplayPrecision
+        let normalize = data.toDisplayPrecision
         let lowLimit = normalize(belowBG)
 
         func isLow(_ g: GlucoseValue) -> Bool {

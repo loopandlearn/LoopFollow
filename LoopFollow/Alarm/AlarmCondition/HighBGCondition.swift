@@ -14,7 +14,7 @@ struct HighBGCondition: AlarmCondition {
         // ────────────────────────────────
         guard let high = alarm.aboveBG else { return false }
 
-        let normalize = UnitSettingsStore.shared.normalizeToDisplayPrecision
+        let normalize = data.toDisplayPrecision
         let highLimit = normalize(high)
 
         func isHigh(_ g: GlucoseValue) -> Bool {
