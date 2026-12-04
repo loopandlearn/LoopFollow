@@ -12,7 +12,12 @@ struct GRICalculationResult {
 class GRICalculator {
     /// Calculate GRI (Glucose Risk Index) from BG data
     /// GRI = (3.0 × HypoComponent) + (1.6 × HyperComponent)
-    static func calculate(bgData: [ShareGlucoseData]) -> GRICalculationResult {
+    /// Readings are compared at the display precision of `mmol` (mmol/L when true,
+    /// mg/dL otherwise), which defaults to the selected unit.
+    static func calculate(
+        bgData: [ShareGlucoseData],
+        mmol: Bool = UnitSettingsStore.shared.glucoseUnit == .mmolL
+    ) -> GRICalculationResult {
         guard !bgData.isEmpty else { return GRICalculationResult(gri: 0.0, hypoComponent: 0.0, hyperComponent: 0.0) }
 
         let vLowThreshold = GlucoseThresholds.veryLow
@@ -26,7 +31,7 @@ class GRICalculator {
         var vHighCount = 0
 
         // Compare at display precision so readings that show the same value share a band.
-        let normalize = UnitSettingsStore.shared.normalizeToDisplayPrecision
+        let normalize = { GlucoseConversion.toDisplayPrecision($0, mmol: mmol) }
         let vLowLimit = normalize(vLowThreshold)
         let lowLimit = normalize(lowThreshold)
         let highLimit = normalize(highThreshold)
@@ -68,6 +73,7 @@ class GRICalculator {
     static func calculateTimeSeries(bgData: [ShareGlucoseData]) -> [(date: Date, value: Double)] {
         guard !bgData.isEmpty else { return [] }
 
+        let mmol = UnitSettingsStore.shared.glucoseUnit == .mmolL
         var dailyBGData: [Date: [ShareGlucoseData]] = [:]
         let calendar = dateTimeUtils.displayCalendar()
 
@@ -82,7 +88,7 @@ class GRICalculator {
 
         var griPoints: [(date: Date, value: Double)] = []
         for (date, dayData) in dailyBGData.sorted(by: { $0.key < $1.key }) {
-            let dayGRIResult = calculate(bgData: dayData)
+            let dayGRIResult = calculate(bgData: dayData, mmol: mmol)
             griPoints.append((date: date, value: dayGRIResult.gri))
         }
 

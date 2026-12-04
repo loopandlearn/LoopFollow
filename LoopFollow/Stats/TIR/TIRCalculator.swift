@@ -12,6 +12,7 @@ class TIRCalculator {
         let lowThreshold = thresholds.low
         let highThreshold = thresholds.high
         let veryHighThreshold = thresholds.veryHigh
+        let mmol = UnitSettingsStore.shared.glucoseUnit == .mmolL
         var periodData: [TIRPeriod: [Double]] = [:]
         let calendar = dateTimeUtils.displayCalendar()
 
@@ -60,7 +61,8 @@ class TIRCalculator {
                                                    veryLowThreshold: veryLowThreshold,
                                                    lowThreshold: lowThreshold,
                                                    highThreshold: highThreshold,
-                                                   veryHighThreshold: veryHighThreshold)
+                                                   veryHighThreshold: veryHighThreshold,
+                                                   mmol: mmol)
 
             tirPoints.append(TIRDataPoint(
                 period: period,
@@ -77,7 +79,8 @@ class TIRCalculator {
                                                       veryLowThreshold: veryLowThreshold,
                                                       lowThreshold: lowThreshold,
                                                       highThreshold: highThreshold,
-                                                      veryHighThreshold: veryHighThreshold)
+                                                      veryHighThreshold: veryHighThreshold,
+                                                      mmol: mmol)
 
         tirPoints.append(TIRDataPoint(
             period: .average,
@@ -91,11 +94,15 @@ class TIRCalculator {
         return tirPoints
     }
 
+    /// Percentages of mg/dL `readings` in each band. Readings and thresholds are compared
+    /// at the display precision of `mmol` (mmol/L when true, mg/dL otherwise), which
+    /// defaults to the selected unit.
     static func calculatePercentages(readings: [Double],
                                      veryLowThreshold: Double,
                                      lowThreshold: Double,
                                      highThreshold: Double,
-                                     veryHighThreshold: Double) -> (veryLow: Double, low: Double, inRange: Double, high: Double, veryHigh: Double)
+                                     veryHighThreshold: Double,
+                                     mmol: Bool = UnitSettingsStore.shared.glucoseUnit == .mmolL) -> (veryLow: Double, low: Double, inRange: Double, high: Double, veryHigh: Double)
     {
         let total = Double(readings.count)
         guard total > 0 else {
@@ -109,7 +116,7 @@ class TIRCalculator {
         var veryHighCount = 0
 
         // Compare at display precision so readings that show the same value share a band.
-        let normalize = UnitSettingsStore.shared.normalizeToDisplayPrecision
+        let normalize = { GlucoseConversion.toDisplayPrecision($0, mmol: mmol) }
         let veryLowLimit = normalize(veryLowThreshold)
         let lowLimit = normalize(lowThreshold)
         let highLimit = normalize(highThreshold)
