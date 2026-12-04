@@ -18,9 +18,12 @@ struct FastRiseCondition: AlarmCondition {
         // grab the last (streak + 1) readings, newest last
         let recent = data.bgReadings.suffix(streak + 1).map(\.sgv)
 
-        // every forward delta must hit the threshold
+        // every forward delta must hit the threshold, compared at display precision
+        // so a rise that displays as the picked rate counts
+        let normalize = UnitSettingsStore.shared.normalizeToDisplayPrecision
+        let riseLimit = normalize(rise)
         return zip(recent.dropFirst(), recent).allSatisfy {
-            Double($0 - $1) >= rise
+            normalize(Double($0 - $1)) >= riseLimit
         }
     }
 }

@@ -97,6 +97,53 @@ struct BGDisplayPrecisionTests {
         #expect(!fires(highAlarm(aboveBG: high), sgv: 179))
     }
 
+    private func rateAlarm(_ type: AlarmType, delta: Double) -> Alarm {
+        var alarm = Alarm(type: type)
+        alarm.delta = delta
+        alarm.monitoringWindow = 1
+        return alarm
+    }
+
+    private func rateFires(_ alarm: Alarm, from: Int, to: Int) -> Bool {
+        let data = AlarmData.withReadings([from, to])
+        if alarm.type == .fastDrop {
+            return FastDropCondition().evaluate(alarm: alarm, data: data, now: Date())
+        }
+        return FastRiseCondition().evaluate(alarm: alarm, data: data, now: Date())
+    }
+
+    @Test("fast drop and rise of 0.6 mmol/L fire for a change that displays 0.6")
+    func rateDisplaysAsLimit() {
+        withMmol {
+            // 0.6 mmol/L is stored as 10.81 (or 10.8); a 10 mg/dL change displays 0.6.
+            for stored in [0.6 * GlucoseConversion.mmolToMgDl, 0.6 * 18] {
+                let drop = rateAlarm(.fastDrop, delta: stored)
+                #expect(!rateFires(drop, from: 120, to: 111)) // 9 -> 0.5
+                #expect(rateFires(drop, from: 120, to: 110)) // 10 -> 0.6
+                #expect(rateFires(drop, from: 120, to: 109)) // 11 -> 0.6
+
+                let rise = rateAlarm(.fastRise, delta: stored)
+                #expect(!rateFires(rise, from: 120, to: 129))
+                #expect(rateFires(rise, from: 120, to: 130))
+                #expect(rateFires(rise, from: 120, to: 131))
+            }
+        }
+    }
+
+    @Test("mg/dL: a rate picked in mmol/L fires at the whole number it displays")
+    func mgdlFractionalRate() {
+        let previous = Storage.shared.units.value
+        Storage.shared.units.value = GlucoseDisplayUnit.mgdL.rawValue
+        defer { Storage.shared.units.value = previous }
+
+        // 0.6 mmol/L is stored as 10.81 and displays as 11 mg/dL.
+        let stored = 0.6 * GlucoseConversion.mmolToMgDl
+        #expect(!rateFires(rateAlarm(.fastDrop, delta: stored), from: 120, to: 110))
+        #expect(rateFires(rateAlarm(.fastDrop, delta: stored), from: 120, to: 109))
+        #expect(!rateFires(rateAlarm(.fastRise, delta: stored), from: 120, to: 130))
+        #expect(rateFires(rateAlarm(.fastRise, delta: stored), from: 120, to: 131))
+    }
+
     @Test("every mmol/L picker value round-trips to the value that was picked")
     func pickerValuesRoundTrip() {
         withMmol {

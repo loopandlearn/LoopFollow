@@ -20,13 +20,18 @@ struct FastDropCondition: AlarmCondition {
         // ────────────────────────────────
         // 1. compute recent deltas
         //    (BG-limit check is now handled by passesBGLimits)
+        //    Each drop and the threshold are compared at display precision, so a
+        //    drop that displays as the picked rate counts (0.6 mmol/L is stored as
+        //    10.81 mg/dL, but a 10 mg/dL drop displays as 0.6).
         // ────────────────────────────────
+        let normalize = UnitSettingsStore.shared.normalizeToDisplayPrecision
+        let dropLimit = normalize(dropPerReading)
         let recent = data.bgReadings.suffix(dropsNeeded + 1)
         let readings = Array(recent)
 
         for i in 1 ... dropsNeeded {
-            let delta = Double(readings[i - 1].sgv - readings[i].sgv)
-            if delta < dropPerReading { return false }
+            let delta = normalize(Double(readings[i - 1].sgv - readings[i].sgv))
+            if delta < dropLimit { return false }
         }
         return true
     }
