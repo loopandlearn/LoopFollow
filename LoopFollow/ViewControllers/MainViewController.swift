@@ -293,6 +293,18 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
         }
         .store(in: &cancellables)
 
+        // Readings are colored at the display precision of the unit, so a unit change
+        // can move a reading across a line (181 mg/dL is high, 10.0 mmol/L is in range).
+        // dropFirst: @Published emits its current value on subscribe; only react to changes.
+        Storage.shared.units.$value
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.updateBGTextAppearance()
+                self?.updateBGGraph()
+            }
+            .store(in: &cancellables)
+
         Storage.shared.timeInRangeModeRaw.$value
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in

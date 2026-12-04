@@ -49,14 +49,17 @@ final class LiveActivityManager {
         startPushToStartTokenObservation()
         startActivityUpdatesObservation()
 
-        // dropFirst: @Published emits its current value on subscribe; only react to changes.
-        Publishers.Merge(
-            Storage.shared.lowLine.$value.dropFirst().map { _ in () },
-            Storage.shared.highLine.$value.dropFirst().map { _ in () }
+        // Recolor when a line or the unit changes: readings are colored at the unit's
+        // display precision. dropFirst: @Published emits its current value on subscribe;
+        // only react to changes.
+        Publishers.Merge3(
+            Storage.shared.lowLine.$value.dropFirst().map { _ in "thresholds changed" },
+            Storage.shared.highLine.$value.dropFirst().map { _ in "thresholds changed" },
+            Storage.shared.units.$value.dropFirst().map { _ in "units changed" }
         )
         .receive(on: DispatchQueue.main)
-        .sink { [weak self] _ in
-            self?.refreshFromCurrentState(reason: "thresholds changed")
+        .sink { [weak self] reason in
+            self?.refreshFromCurrentState(reason: reason)
         }
         .store(in: &cancellables)
     }
