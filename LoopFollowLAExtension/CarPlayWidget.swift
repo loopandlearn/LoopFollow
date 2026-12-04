@@ -286,10 +286,14 @@ private struct CarPlayTrendPage: View {
             : "\(Int(value.rounded()))"
     }
 
+    /// Same rule as the Live Activity and the app: compared at the display precision
+    /// of the snapshot's unit, and a reading on a line is in range.
     private func color(for mgdl: Double, low: Double, high: Double) -> Color {
-        if mgdl <= low { return .red }
-        if mgdl >= high { return .orange }
-        return .green
+        switch GlucoseBand.of(mgdl, low: low, high: high, mmol: snapshot.unit == .mmol) {
+        case .low: return .red
+        case .high: return .orange
+        case .inRange: return .green
+        }
     }
 }
 
