@@ -21,10 +21,12 @@ extension MainViewController {
         let speakHighBG = Storage.shared.speakHighBG.value
 
         // Compare at display precision, like the BG alarms, so a reading is spoken
-        // when the number on screen is at or past the limit shown in settings.
+        // when the number on screen is at or past the limit shown in settings. The
+        // drop is rounded the same way as the spoken change.
         let normalize = UnitSettingsStore.shared.normalizeToDisplayPrecision
         let lowLimit = normalize(lowThreshold)
         let highLimit = normalize(highThreshold)
+        let fastDropLimit = normalize(fastDropDelta)
         func isAtOrBelowLow(_ mgdl: Int) -> Bool { normalize(Double(mgdl)) <= lowLimit }
         func isAtOrAboveHigh(_ mgdl: Int) -> Bool { normalize(Double(mgdl)) >= highLimit }
 
@@ -54,7 +56,7 @@ extension MainViewController {
 
             if predictiveTrigger ||
                 isAtOrBelowLow(currentValue) || isAtOrBelowLow(previousValue) ||
-                (normalize(Double(currentValue)) <= highLimit && (previousValue - currentValue) >= Int(fastDropDelta))
+                (normalize(Double(currentValue)) <= highLimit && normalize(Double(previousValue - currentValue)) >= fastDropLimit)
             {
                 speakBG(currentValue: currentValue, previousValue: previousValue)
                 LogManager.shared.log(category: .general, message: "Speaking because of 'Proactive Low' condition. Predictive trigger: \(predictiveTrigger)", isDebug: true)
