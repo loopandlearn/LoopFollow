@@ -78,6 +78,13 @@ final class RetroSelection: ObservableObject {
 }
 
 extension MainViewController {
+    /// The basal rate the chart draws at `time`: each point holds until the next one in time
+    /// order, so where a temp basal is replaced, the start of the new one wins over the end of
+    /// the old one at the same time.
+    static func basalRate(at time: TimeInterval, in basal: [basalGraphStruct]) -> Double? {
+        basal.sorted { $0.date < $1.date }.last { $0.date <= time }?.basalRate
+    }
+
     /// The BG display and info table values at `date`, a scrub position on the
     /// BG reading grid.
     func retroSnapshot(at date: Date) -> RetroSnapshot {
@@ -210,7 +217,7 @@ extension MainViewController {
         }
 
         // Rows derived from data the chart already holds.
-        if let rate = basalData.filter({ $0.date <= time }).max(by: { $0.date < $1.date })?.basalRate {
+        if let rate = Self.basalRate(at: time, in: basalData) {
             let actual = Localizer.formatToLocalizedString(rate, maxFractionDigits: 2, minFractionDigits: 0)
             if let scheduled = profileManager.basal(at: date), scheduled != actual {
                 set(.basal, "\(scheduled) \(InfoDataSeparator.arrow.rawValue) \(actual)")
