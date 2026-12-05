@@ -11,9 +11,11 @@ class LogManager {
     private let logDirectory: URL
     private let dateFormatter: DateFormatter
     private let consoleQueue = DispatchQueue(label: "com.loopfollow.log.console", qos: .background)
+    private let maintenanceQueue = DispatchQueue(label: "com.loopfollow.log.maintenance", qos: .utility)
 
     private let rateLimitQueue = DispatchQueue(label: "com.loopfollow.log.ratelimit")
     private var lastLoggedTimestamps: [String: Date] = [:]
+    private var lastCleanupDay: String?
 
     private var shouldLogVersionHeader: Bool = true
 
@@ -37,10 +39,15 @@ class LogManager {
 
     init() {
         let documentsDirectory = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
-        logDirectory = documentsDirectory.appendingPathComponent("Logs")
+        var logDirectory = documentsDirectory.appendingPathComponent("Logs")
         if !fileManager.fileExists(atPath: logDirectory.path) {
             try? fileManager.createDirectory(at: logDirectory, withIntermediateDirectories: true, attributes: nil)
         }
+        // Logs stay on the device and out of iCloud/device backups.
+        var resourceValues = URLResourceValues()
+        resourceValues.isExcludedFromBackup = true
+        try? logDirectory.setResourceValues(resourceValues)
+        self.logDirectory = logDirectory
         dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyy-MM-dd"
     }
@@ -87,6 +94,7 @@ class LogManager {
         }
 
         if !isDebug || Storage.shared.debugLogLevel.value {
+            cleanupOldLogsIfNewDay()
             let logFileURL = currentLogFileURL
             writeVersionHeaderIfNeeded(for: logFileURL)
             append(logMessage + "\n", to: logFileURL)
@@ -147,19 +155,38 @@ class LogManager {
         }
     }
 
-    func cleanupOldLogs() {
+    /// Runs `cleanupOldLogs()` on a background queue the first time a log line
+    /// is written on a new calendar day, so the folder holds at most today's
+    /// and yesterday's files while the app keeps running.
+    private func cleanupOldLogsIfNewDay() {
         let today = dateFormatter.string(from: Date())
-        let yesterday = dateFormatter.string(from: Calendar.current.date(byAdding: .day, value: -1, to: Date())!)
-        do {
-            let logFiles = try fileManager.contentsOfDirectory(at: logDirectory, includingPropertiesForKeys: nil)
-            for logFile in logFiles {
-                let filename = logFile.lastPathComponent
-                if !filename.contains(today), !filename.contains(yesterday) {
-                    try fileManager.removeItem(at: logFile)
-                }
+        let isNewDay: Bool = rateLimitQueue.sync {
+            guard lastCleanupDay != today else { return false }
+            lastCleanupDay = today
+            return true
+        }
+        if isNewDay {
+            maintenanceQueue.async { [weak self] in
+                self?.cleanupOldLogs()
             }
-        } catch {
-            print("Failed to clean up old logs: \(error)")
+        }
+    }
+
+    /// Removes daily log files dated before yesterday. Files dated today,
+    /// yesterday or later are kept, so a clock or time zone moving backwards
+    /// never removes the file being written.
+    private func cleanupOldLogs() {
+        let yesterday = dateFormatter.string(from: Calendar.current.date(byAdding: .day, value: -1, to: Date())!)
+        let prefix = "LoopFollow "
+        let suffix = ".log"
+        guard let logFiles = try? fileManager.contentsOfDirectory(at: logDirectory, includingPropertiesForKeys: nil) else { return }
+        for logFile in logFiles {
+            let filename = logFile.lastPathComponent
+            guard filename.hasPrefix(prefix), filename.hasSuffix(suffix) else { continue }
+            let fileDay = String(filename.dropFirst(prefix.count).dropLast(suffix.count))
+            if fileDay < yesterday {
+                try? fileManager.removeItem(at: logFile)
+            }
         }
     }
 
