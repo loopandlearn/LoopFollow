@@ -67,14 +67,30 @@ extension MainViewController {
                 finalAlarmData = alarmData
             }
 
-            LogManager.shared.log(category: .alarm, message: "Checking alarms based on \(finalAlarmData)", isDebug: true)
-            LogManager.shared.log(category: .alarm, message: "Alarms \(Storage.shared.alarms.value)", isDebug: true)
+            if Storage.shared.debugLogLevel.value {
+                LogManager.shared.log(category: .alarm, message: "Checking alarms based on \(finalAlarmData.logSummary)", isDebug: true)
+                self.logAlarmConfigurationIfNeeded()
+            }
 
             AlarmManager.shared.checkAlarms(data: finalAlarmData)
 
             TaskScheduler.shared.rescheduleTask(id: .alarmCheck, to: Date().addingTimeInterval(60))
         }
     }
+
+    /// Writes the full alarm configuration to the log when it changes and
+    /// once per calendar day, so every daily log file contains it.
+    private func logAlarmConfigurationIfNeeded() {
+        let alarms = Storage.shared.alarms.value
+        let today = Calendar.current.startOfDay(for: Date())
+        guard alarms != Self.lastLoggedAlarms || today != Self.lastLoggedAlarmsDay else { return }
+        Self.lastLoggedAlarms = alarms
+        Self.lastLoggedAlarmsDay = today
+        LogManager.shared.log(category: .alarm, message: "Alarms \(alarms)", isDebug: true)
+    }
+
+    private static var lastLoggedAlarms: [Alarm]?
+    private static var lastLoggedAlarmsDay: Date?
 
     /// Builds the forward glucose series the low alarm looks ahead in,
     /// oldest .. newest at 5-minute spacing.

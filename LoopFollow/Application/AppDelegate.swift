@@ -10,7 +10,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         LogManager.shared.log(category: .general, message: "App started")
-        LogManager.shared.cleanupOldLogs()
         ExitDiagnostics.shared.start()
         HubClient.shared.observeChanges()
         HubAlarmSnoozeBridge.shared.setHandler { @MainActor alarmID in
