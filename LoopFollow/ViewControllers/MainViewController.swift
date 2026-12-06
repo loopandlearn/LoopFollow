@@ -293,6 +293,18 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
         }
         .store(in: &cancellables)
 
+        // Readings are colored at the display precision of the unit, so a unit change
+        // can move a reading across a line (181 mg/dL is high, 10.0 mmol/L is in range).
+        // dropFirst: @Published emits its current value on subscribe; only react to changes.
+        Storage.shared.units.$value
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.updateBGTextAppearance()
+                self?.updateBGGraph()
+            }
+            .store(in: &cancellables)
+
         Storage.shared.timeInRangeModeRaw.$value
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -948,13 +960,10 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
         if bgData.count > 0 {
             let latestBG = bgData[bgData.count - 1].sgv
             if Storage.shared.colorBGText.value {
-                let thresholds = UnitSettingsStore.shared.effectiveThresholds()
-                if Double(latestBG) >= thresholds.high {
-                    Observable.shared.bgTextColor.value = .yellow
-                } else if Double(latestBG) <= thresholds.low {
-                    Observable.shared.bgTextColor.value = .red
-                } else {
-                    Observable.shared.bgTextColor.value = .green
+                switch UnitSettingsStore.shared.glucoseBand(for: Double(latestBG)) {
+                case .high: Observable.shared.bgTextColor.value = .yellow
+                case .low: Observable.shared.bgTextColor.value = .red
+                case .inRange: Observable.shared.bgTextColor.value = .green
                 }
             } else {
                 Observable.shared.bgTextColor.value = .primary
