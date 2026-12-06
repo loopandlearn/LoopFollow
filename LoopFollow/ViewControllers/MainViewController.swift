@@ -758,6 +758,12 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
             Storage.shared.migrateStep10()
             Storage.shared.migrationStep.value = 10
         }
+
+        // Step 11: Added in dev 8.0.31 (2026-12-06). Can be removed after 2027-12-06.
+        if Storage.shared.migrationStep.value < 11 {
+            Storage.shared.migrateStep11()
+            Storage.shared.migrationStep.value = 11
+        }
     }
 
     @objc func appDidBecomeActive() {
