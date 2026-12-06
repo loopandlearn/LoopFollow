@@ -137,7 +137,7 @@ struct ProfileValidationTests {
          "target_low": [{"time": "00:00", "value": \(targetLow), "timeAsSeconds": 0}],
          "target_high": [{"time": "00:00", "value": \(targetHigh), "timeAsSeconds": 0}]}
         """
-        return TherapyProfile(name: "Stored", store: try JSONDecoder().decode(NSProfile.Store.self, from: Data(json.utf8)))
+        return try TherapyProfile(name: "Stored", store: JSONDecoder().decode(NSProfile.Store.self, from: Data(json.utf8)))
     }
 
     @Test("activation problems are left out for unusable limits, unit mismatches and profiles not read completely")
