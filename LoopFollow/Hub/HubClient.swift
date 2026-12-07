@@ -163,6 +163,8 @@ final class HubClient {
             let lastAlarmPushOk: Bool?
             let disabledAlarmIds: [String]?
             let activeAlarm: ActiveAlarm?
+            /// The alarm mode the phone last reported; absent on a hub without alarm modes.
+            let mode: Mode?
             let liveActivity: LiveActivity
             let settings: Settings?
         }
@@ -170,6 +172,17 @@ final class HubClient {
         /// What the hub drives for the device.
         struct Settings: Decodable {
             let alarms: Bool?
+        }
+
+        struct Mode: Decodable, Equatable {
+            let id: String?
+            let known: Bool?
+            /// The mode the hub uses: the reported one when it is known, else Default.
+            let effective: String?
+            let reportedAt: Date?
+            let receivedAt: Date?
+            /// When the hub's mode last changed; absent on older hubs.
+            var since: Date? = nil
         }
 
         struct ActiveAlarm: Decodable {
@@ -223,9 +236,9 @@ final class HubClient {
 
     /// The API version this app speaks.
     static let api = 1
-    /// What this app supports, reported to the hub: delivery receipts for alarm pushes, and
-    /// speaking the hub's Speak BG pushes.
-    static let features = ["receipts", "speak"]
+    /// What this app supports, reported to the hub: delivery receipts for alarm pushes,
+    /// speaking the hub's Speak BG pushes, and alarm modes selected by a Focus.
+    static let features = ["receipts", "speak", "modes"]
     /// What the hub must provide before this app lets it deliver the alarms.
     static let requiredHubFeatures = ["receipts"]
 
@@ -727,6 +740,8 @@ final class HubClient {
     private func adoptIfPending() async throws {
         let adoption = adoptionPending.value
         guard adoption != .none else { return }
+        // Whether the hub offers alarm modes decides how its alarm configuration is taken.
+        try await record(await status())
         let alarms = try await optionalData("/v1/device/alarms")
         let settings = try await optionalData("/v1/device/clientsettings")
         let export = try alarms.map { try JSONDecoder().decode(AlarmSettingsExport.self, from: $0) }
@@ -749,8 +764,8 @@ final class HubClient {
     /// Replaces this app's alarms and alarm configuration with the export's. A copy
     /// starts unsnoozed and unmuted.
     @MainActor static func apply(_ export: AlarmSettingsExport, keepSnoozes: Bool) {
-        var alarms = export.alarms
-        var configuration = export.alarmConfiguration
+        var (configuration, alarms) = AlarmModeEditing.imported(export.alarmConfiguration, alarms: export.alarms,
+                                                                into: Storage.shared.alarmConfiguration.value)
         if !keepSnoozes {
             for index in alarms.indices {
                 alarms[index].snoozedUntil = nil
@@ -1036,8 +1051,9 @@ final class HubClient {
         }
     }
 
-    /// Log files to attach to Share Logs: the hub's lines about this device and
-    /// the notification service extension's log from the App Group.
+    /// Log files to attach to Share Logs: the hub's lines about this device, and
+    /// the notification service extension's and the Focus filter's logs from the
+    /// App Group.
     func diagnosticLogFiles() async -> [URL] {
         var files: [URL] = []
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("HubLogs", isDirectory: true)
@@ -1060,6 +1076,9 @@ final class HubClient {
             let extensionLog = group.appendingPathComponent("Library/Logs/lfhub-nse.log")
             let copy = directory.appendingPathComponent("LF Hub notification extension.log")
             if (try? FileManager.default.copyItem(at: extensionLog, to: copy)) != nil { files.append(copy) }
+            let focusLog = group.appendingPathComponent("Library/Logs/lf-focus-filter.log")
+            let focusCopy = directory.appendingPathComponent("LoopFollow focus filter.log")
+            if (try? FileManager.default.copyItem(at: focusLog, to: focusCopy)) != nil { files.append(focusCopy) }
         }
         return files
     }
@@ -1214,11 +1233,13 @@ final class HubClient {
     }
 
     /// The hub's address in the App Group while connected, for the notification
-    /// service extension's delivery receipts; removed when not connected.
+    /// service extension's delivery receipts; removed when not connected. A change of
+    /// address drops the mode token, which belongs to the hub that issued it.
     private func shareHubURL() {
         let defaults = UserDefaults(suiteName: AppGroupID.current())
         let url = isConnected ? Storage.shared.hubURL.value : nil
         guard defaults?.string(forKey: HubAppGroup.hubURLKey) != url else { return }
+        defaults?.removeObject(forKey: AlarmModeReporter.modeTokenKey)
         if let url {
             defaults?.set(url, forKey: HubAppGroup.hubURLKey)
         } else {
@@ -1277,6 +1298,59 @@ final class HubClient {
             LogManager.shared.log(category: .hub, message: "Hub settings push failed: \(error.localizedDescription)")
             uploadSoon { try await $0.pushHubSettings() }
         }
+
+        await shareModeToken()
+        await reportFocusMode()
+    }
+
+    /// The mode token in the App Group while connected to a hub that takes alarm mode
+    /// reports, for the Focus filter extension; removed otherwise.
+    private func shareModeToken() async {
+        let defaults = UserDefaults(suiteName: AppGroupID.current())
+        guard offers("modes") else {
+            defaults?.removeObject(forKey: AlarmModeReporter.modeTokenKey)
+            return
+        }
+        guard defaults?.string(forKey: AlarmModeReporter.modeTokenKey) == nil else { return }
+        do {
+            let data = try await send("POST", "/v1/device/modetoken")
+            guard let token = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["token"] as? String else {
+                LogManager.shared.log(category: .hub, message: "Mode token: unexpected answer")
+                return
+            }
+            defaults?.set(token, forKey: AlarmModeReporter.modeTokenKey)
+            LogManager.shared.log(category: .hub, message: "Mode token received")
+        } catch {
+            LogManager.shared.log(category: .hub, message: "Mode token failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// While alarms follow a Focus, reads the Focus filter's mode and reports it, so the
+    /// hub holds what the phone has even when a report from the extension was lost. When
+    /// the filter cannot be read, a report the extension could not send goes instead.
+    func reportFocusMode() async {
+        guard Storage.shared.alarmConfiguration.value.usesFocus, isConnected,
+              AlarmModeReporter.modeToken != nil
+        else { return }
+        let stamp = Date()
+        let report: AlarmModeSignal.PendingReport
+        if let modeID = await AlarmModeMonitor.shared.readFilter() {
+            report = AlarmModeSignal.PendingReport(modeID: modeID.value, reportedAt: stamp)
+        } else if let pending = AlarmModeSignal.pendingReport {
+            report = pending
+        } else {
+            return
+        }
+        let outcome = await AlarmModeReporter.report(modeID: report.modeID, reportedAt: report.reportedAt)
+        let line = "Focus mode \(report.modeID ?? AlarmMode.defaultID): \(outcome)"
+        FocusFilterLog.write("app \(line)")
+        LogManager.shared.log(category: .hub, message: line)
+        switch outcome {
+        case .applied, .notApplied:
+            AlarmModeSignal.clearPendingReport(notNewerThan: report.reportedAt)
+        default:
+            break
+        }
     }
 
     /// The hub answered 401 to this phone's key: another phone replaced it, an admin
@@ -1327,6 +1401,7 @@ final class HubClient {
     /// the in-app snooze acts on it; an adopted alarm the hub no longer sounds is let go.
     @MainActor private func record(_ status: Status) {
         if hubInfo.value != status.hub { hubInfo.value = status.hub }
+        AlarmModeMonitor.shared.recordHubMode(status.device.mode)
         role.value = Self.role(reported: status.device.role, joinedWithInvite: joinedWithInvite.value)
         let keyBecameShared = !apnsKeyShared.value && status.device.apnsKeyShared == true
         apnsKeyShared.value = status.device.apnsKeyShared == true

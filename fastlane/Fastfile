@@ -44,6 +44,7 @@ APP_SUFFIX = loopfollow_app_suffix
 APP_IDENTIFIER = "com.#{TEAMID}.LoopFollow#{APP_SUFFIX}"
 LA_IDENTIFIER = "#{APP_IDENTIFIER}.LoopFollowLAExtension"
 NOTIFICATION_SERVICE_IDENTIFIER = "#{APP_IDENTIFIER}.LoopFollowNotificationService"
+INTENTS_IDENTIFIER = "#{APP_IDENTIFIER}.LoopFollowIntents"
 WATCH_IDENTIFIER = "#{APP_IDENTIFIER}.watchkitapp"
 WATCH_WIDGETS_IDENTIFIER = "#{WATCH_IDENTIFIER}.widgets"
 WATCH_SETUP_DOCS = "https://loopfollowdocs.org/build/lf-browser-build/#update-for-the-apple-watch-app"
@@ -73,6 +74,18 @@ end
 # Stops before match, whose read-only failure does not name the missing profile.
 def ensure_notification_service_identifier_exists
   notification_service_setup_error! unless Spaceship::ConnectAPI::BundleId.find(NOTIFICATION_SERVICE_IDENTIFIER)
+end
+
+# The App Intents extension, which runs the Focus filter, needs its own identifier
+# with the LoopFollow App Group and a profile from the Create Certificates action.
+def ensure_intents_identifier_exists
+  return if Spaceship::ConnectAPI::BundleId.find(INTENTS_IDENTIFIER)
+
+  UI.user_error!(
+    "The LoopFollow Intents identifier is not set up yet. Run the Add Identifiers action, " \
+    "add the LoopFollow App Group to the LoopFollow Intents identifier, " \
+    "run the Create Certificates action, then build again."
+  )
 end
 
 def ensure_watch_identifiers_exist
@@ -146,6 +159,7 @@ platform :ios do
     )      
     
     ensure_notification_service_identifier_exists
+    ensure_intents_identifier_exists
     ensure_watch_identifiers_exist
 
     begin
@@ -156,6 +170,7 @@ platform :ios do
           APP_IDENTIFIER,
           LA_IDENTIFIER,
           NOTIFICATION_SERVICE_IDENTIFIER,
+          INTENTS_IDENTIFIER,
           WATCH_IDENTIFIER,
           WATCH_WIDGETS_IDENTIFIER
         ]
@@ -192,6 +207,13 @@ platform :ios do
 
     update_code_signing_settings(
       path: "#{GITHUB_WORKSPACE}/LoopFollow.xcodeproj",
+      profile_name: mapping[INTENTS_IDENTIFIER],
+      code_sign_identity: "iPhone Distribution",
+      targets: ["LoopFollowIntents"]
+    )
+
+    update_code_signing_settings(
+      path: "#{GITHUB_WORKSPACE}/LoopFollow.xcodeproj",
       profile_name: mapping[WATCH_IDENTIFIER],
       code_sign_identity: "iPhone Distribution",
       targets: ["LoopFollowWatch"]
@@ -217,6 +239,7 @@ platform :ios do
             APP_IDENTIFIER => mapping[APP_IDENTIFIER],
             LA_IDENTIFIER => mapping[LA_IDENTIFIER],
             NOTIFICATION_SERVICE_IDENTIFIER => mapping[NOTIFICATION_SERVICE_IDENTIFIER],
+            INTENTS_IDENTIFIER => mapping[INTENTS_IDENTIFIER],
             WATCH_IDENTIFIER => mapping[WATCH_IDENTIFIER],
             WATCH_WIDGETS_IDENTIFIER => mapping[WATCH_WIDGETS_IDENTIFIER]
           }
@@ -285,6 +308,10 @@ platform :ios do
       Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
     ])
 
+    configure_bundle_id("LoopFollow Intents", INTENTS_IDENTIFIER, [
+      Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
+    ])
+
     configure_bundle_id("LoopFollow Watch App", WATCH_IDENTIFIER, [
       Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
     ])
@@ -317,6 +344,7 @@ platform :ios do
         APP_IDENTIFIER,
         LA_IDENTIFIER,
         NOTIFICATION_SERVICE_IDENTIFIER,
+        INTENTS_IDENTIFIER,
         WATCH_IDENTIFIER,
         WATCH_WIDGETS_IDENTIFIER
       ]

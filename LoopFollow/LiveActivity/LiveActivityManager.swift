@@ -18,6 +18,8 @@ import UserNotifications
 
 final class LiveActivityManager {
     static let shared = LiveActivityManager()
+    /// The alarm mode badge the activity last drew.
+    private var lastModeBadge: AlarmModeBadge?
     private init() {
         NotificationCenter.default.addObserver(
             self,
@@ -1162,6 +1164,9 @@ final class LiveActivityManager {
         // Capture dedup result BEFORE saving so the store comparison is valid.
         let snapshotUnchanged = GlucoseSnapshotStore.shared.load() == snapshot
         let thresholdsChanged = LAAppGroupSettings.thresholdsMgdl() != UnitSettingsStore.shared.effectiveThresholds()
+        // The activity reads the alarm mode from the App Group when it draws.
+        let modeBadge = AlarmModeBadgeStore.current()
+        let modeBadgeChanged = modeBadge != lastModeBadge
 
         // Store: always update, independent of LA state.
         writeThresholds()
@@ -1176,7 +1181,8 @@ final class LiveActivityManager {
             LogManager.shared.log(category: .general, message: "[LA] refresh: LA update skipped — dismissedByUser=true reason=\(reason)")
             return
         }
-        guard !snapshotUnchanged || thresholdsChanged || forceRefreshNeeded else { return }
+        guard !snapshotUnchanged || thresholdsChanged || modeBadgeChanged || forceRefreshNeeded else { return }
+        lastModeBadge = modeBadge
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             LogManager.shared.log(category: .general, message: "[LA] refresh: LA update skipped — areActivitiesEnabled=false reason=\(reason)")
             return

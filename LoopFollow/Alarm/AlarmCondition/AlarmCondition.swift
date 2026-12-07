@@ -69,13 +69,25 @@ extension AlarmCondition {
     }
 
     /// applies every global & per-alarm guard exactly once
-    func shouldFire(alarm: Alarm, data: AlarmData, now: Date, config: AlarmConfiguration) -> Bool {
+    /// `focusModeID` is the mode the Focus filter names, used while alarms follow a Focus.
+    func shouldFire(alarm: Alarm, data: AlarmData, now: Date, config: AlarmConfiguration,
+                    focusModeID: String? = AlarmModeMonitor.focusModeID) -> Bool
+    {
         // master on/off
         guard alarm.isEnabled else { return false }
         // per-alarm snooze
         if let snooze = alarm.snoozedUntil, snooze > now { return false }
 
         if !passesBGLimits(alarm: alarm, data: data) { return false }
+
+        // Focus: the level in the current mode takes the time-of-day guard's place.
+        // An alarm that is off there waits; Temporary alarms ignore modes.
+        if config.usesFocus {
+            if alarm.type != .temporary, !alarm.level(inMode: config.resolvedModeID(focusModeID)).isActive {
+                return false
+            }
+            return evaluate(alarm: alarm, data: data, now: now)
+        }
 
         // time-of-day guard
         let isNight = config.isNight(at: now)

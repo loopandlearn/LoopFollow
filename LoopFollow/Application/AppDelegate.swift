@@ -12,6 +12,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         LogManager.shared.log(category: .general, message: "App started")
         ExitDiagnostics.shared.start()
         HubClient.shared.observeChanges()
+        AlarmModeMonitor.shared.start()
         HubAlarmSnoozeBridge.shared.setHandler { @MainActor alarmID in
             let known = Storage.shared.alarms.value.contains(where: { $0.id == alarmID })
             LogManager.shared.log(category: .alarm, message: "System alarm snooze tapped for \(alarmID) (known=\(known), current=\(Observable.shared.currentAlarm.value?.uuidString ?? "nil"))")
