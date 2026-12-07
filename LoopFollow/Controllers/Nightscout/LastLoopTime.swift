@@ -9,10 +9,15 @@ import Foundation
 /// determination could not be enacted on the pump, and stamps `pump.clock` with
 /// the upload time. For Trio the cycle time is therefore the timestamp of
 /// `openaps.enacted`: Trio re-sends its last enacted determination, so that
-/// timestamp stays put while the pump cannot be reached. Trio marks a
-/// determination enacted after every cycle that reached the pump, including
-/// cycles where no new temp basal or SMB was needed. Trio enacts nothing while
-/// the pump is suspended, so a suspended pump counts as not looping.
+/// timestamp stays put while the pump cannot be reached. Trio enacts nothing
+/// while the pump is suspended, so a suspended pump counts as not looping.
+///
+/// The enacted timestamp in Nightscout can trail a working loop: Trio's
+/// devicestatus upload after an enact does not always reach Nightscout, and
+/// cycles that need no pump change often leave the earlier enacted
+/// determination in place. A temp basal or automatic bolus that Trio uploads
+/// as a treatment shows that the pump was reached at that time, so for Trio
+/// the latest such treatment also counts as a loop cycle (`trioPumpDelivery`).
 ///
 /// `pump.clock` remains the cycle time when Trio leaves out `enacted` (open
 /// loop), and for every other uploader. Loop records without `pump.clock` use
@@ -29,8 +34,12 @@ enum LastLoopTime {
            let openaps = deviceStatus["openaps"] as? [String: AnyObject],
            let enacted = openaps["enacted"] as? [String: AnyObject]
         {
-            if enacted["received"] as? Bool == false { return nil }
-            if let enactedTime = time(enacted["timestamp"]) { return enactedTime }
+            if enacted["received"] as? Bool == false {
+                return nil
+            }
+            if let enactedTime = time(enacted["timestamp"]) {
+                return enactedTime
+            }
         }
 
         if let clock = pump?["clock"] as? String {
@@ -40,5 +49,26 @@ enum LastLoopTime {
             return time(loop["timestamp"])
         }
         return nil
+    }
+
+    /// The time of the newest temp basal or automatic bolus that Trio uploaded,
+    /// ignoring entries dated more than a minute after `now`.
+    static func trioPumpDelivery(treatments: [[String: AnyObject]], now: Date = Date()) -> TimeInterval? {
+        let latest = now.timeIntervalSince1970 + 60
+        return treatments
+            .filter { entry in
+                guard entry["enteredBy"] as? String == "Trio" else { return false }
+                switch entry["eventType"] as? String {
+                case "Temp Basal", "SMB":
+                    return true
+                case "Correction Bolus", "Bolus":
+                    return entry["automatic"] as? Bool == true
+                default:
+                    return false
+                }
+            }
+            .compactMap { NightscoutUtils.treatmentDate(from: $0)?.timeIntervalSince1970 }
+            .filter { $0 <= latest }
+            .max()
     }
 }
