@@ -118,4 +118,53 @@ struct LastLoopTimeTests {
         let status = ["device": "Trio", "openaps": ["suggested": ["deliverAt": suggestedAt]]] as [String: Any] as [String: AnyObject]
         #expect(resolve(status) == nil)
     }
+
+    // MARK: - Trio pump deliveries
+
+    private let now = ISO8601DateFormatter().date(from: "2026-12-03T10:40:00Z")!
+
+    private func treatment(_ eventType: String, at createdAt: String, enteredBy: String = "Trio", automatic: Bool? = nil) -> [String: AnyObject] {
+        var entry: [String: Any] = ["eventType": eventType, "created_at": createdAt, "enteredBy": enteredBy]
+        entry["automatic"] = automatic
+        return entry as [String: Any] as [String: AnyObject]
+    }
+
+    private func delivery(_ treatments: [[String: AnyObject]]) -> TimeInterval? {
+        LastLoopTime.trioPumpDelivery(treatments: treatments, now: now)
+    }
+
+    @Test("The newest Trio temp basal or SMB is the pump delivery time")
+    func trioNewestDelivery() {
+        let treatments = [
+            treatment("Temp Basal", at: "2026-12-03T10:20:00.000Z"),
+            treatment("SMB", at: "2026-12-03T10:35:00.000Z"),
+            treatment("Temp Basal", at: "2026-12-03T10:30:00.000Z"),
+        ]
+        #expect(delivery(treatments) == seconds("2026-12-03T10:35:00.000Z"))
+    }
+
+    @Test("Automatic boluses count, manual boluses do not")
+    func trioAutomaticBolus() {
+        #expect(delivery([treatment("Correction Bolus", at: "2026-12-03T10:35:00.000Z", automatic: true)]) == seconds("2026-12-03T10:35:00.000Z"))
+        #expect(delivery([treatment("Bolus", at: "2026-12-03T10:35:00.000Z")]) == nil)
+    }
+
+    @Test("Treatments from other uploaders and other event types do not count")
+    func trioOtherTreatments() {
+        let treatments = [
+            treatment("Temp Basal", at: "2026-12-03T10:35:00.000Z", enteredBy: "loop://iPhone"),
+            treatment("Profile Switch", at: "2026-12-03T10:36:00.000Z"),
+            treatment("Carb Correction", at: "2026-12-03T10:37:00.000Z"),
+        ]
+        #expect(delivery(treatments) == nil)
+    }
+
+    @Test("Treatments dated in the future do not count")
+    func trioFutureTreatment() {
+        let treatments = [
+            treatment("Temp Basal", at: "2026-12-03T10:30:00.000Z"),
+            treatment("Temp Basal", at: "2161-05-04T23:10:26.570Z"),
+        ]
+        #expect(delivery(treatments) == seconds("2026-12-03T10:30:00.000Z"))
+    }
 }

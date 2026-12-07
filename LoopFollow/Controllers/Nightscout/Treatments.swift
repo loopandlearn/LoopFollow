@@ -279,5 +279,22 @@ extension MainViewController {
         }
         processCage(entries: pumpSiteChange)
         updateLoopInsulinActivity()
+        updateTrioLoopTime(treatments: uniqueEntries)
+    }
+
+    /// Moves the last loop time up to Trio's newest pump delivery, see `LastLoopTime`.
+    private func updateTrioLoopTime(treatments: [[String: AnyObject]]) {
+        guard Storage.shared.device.value == "Trio",
+              let deliveryTime = LastLoopTime.trioPumpDelivery(treatments: treatments),
+              deliveryTime > (Observable.shared.alertLastLoopTime.value ?? 0)
+        else { return }
+        let wasNotLooping = Observable.shared.isNotLooping.value
+        Observable.shared.alertLastLoopTime.value = deliveryTime
+        Storage.shared.lastLoopTime.value = deliveryTime
+        evaluateNotLooping()
+        // The device status update rewrites the loop status text that Not Looping replaced.
+        if wasNotLooping, !Observable.shared.isNotLooping.value {
+            TaskScheduler.shared.rescheduleTask(id: .deviceStatus, to: Date())
+        }
     }
 }
