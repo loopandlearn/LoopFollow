@@ -207,8 +207,8 @@ struct LastLoopTimeTests {
         return ["device": device, "openaps": openaps] as [String: Any] as [String: AnyObject]
     }
 
-    private func idleCycle(_ status: [String: AnyObject]) -> TimeInterval? {
-        LastLoopTime.trioIdleCycle(deviceStatus: status, formatter: formatter)
+    private func idleCycle(_ status: [String: AnyObject], at: Date? = nil) -> TimeInterval? {
+        LastLoopTime.trioIdleCycle(deviceStatus: status, formatter: formatter, now: at ?? now)
     }
 
     @Test("A Trio determination that keeps the temp is an idle cycle")
@@ -221,6 +221,26 @@ struct LastLoopTimeTests {
         #expect(idleCycle(idleStatus(duration: 30)) == nil)
         #expect(idleCycle(idleStatus(units: 0.6)) == nil)
         #expect(idleCycle(idleStatus(reason: "Eventual BG 180 > 120; canceling temp")) == nil)
+        #expect(idleCycle(idleStatus(reason: "Eventual BG 110 in range, a temp basal is active, canceling current temp")) == nil)
+        #expect(idleCycle(idleStatus(reason: "Eventual BG 110 in range, no temp basal is active, doing nothing")) == nil)
+        #expect(idleCycle(idleStatus(reason: "")) == nil)
+    }
+
+    @Test("Every keep-the-temp wording is an idle cycle", arguments: [
+        "minGuardBG 34<70 75m left and 0 ~ req 0U/hr: no temp required",
+        "Eventual BG 92 < 120, temp 0 ~< req 0U/hr. ",
+        "Eventual BG 92 &lt; 120, temp 0 ~&lt; req 0U/hr. ",
+        "Eventual BG 232 >= 135,  insulinReq 0.4 temp 1.2 >~ req 1.1U/hr. ",
+        "Eventual BG 232 &gt;= 135, temp 1.2 &gt;~ req 1.1U/hr. ",
+        "100 in range: no temp required, temp 1 ~ req 1U/hr. ",
+    ])
+    func trioKeepTempWording(reason: String) {
+        #expect(idleCycle(idleStatus(reason: reason)) == seconds(suggestedAt))
+    }
+
+    @Test("An idle cycle dated in the future does not count")
+    func trioFutureIdleCycle() {
+        #expect(idleCycle(idleStatus(), at: Date(timeIntervalSince1970: seconds(suggestedAt) - 120)) == nil)
     }
 
     @Test("An idle cycle after an enact the pump missed does not count")

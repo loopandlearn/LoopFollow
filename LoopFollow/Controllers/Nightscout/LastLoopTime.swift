@@ -21,11 +21,13 @@ import Foundation
 ///
 /// A determination that keeps the running temp basal and gives no bolus needs
 /// nothing from the pump, so it often leaves no newer enacted time or
-/// treatment behind. While the newest temp basal that Trio uploaded is planned
-/// to run, the pump keeps delivering it, and such a determination also counts
-/// as a loop cycle (`trioIdleCycle`, `trioCycleDuringTemp`). A determination
-/// that asks for a change counts only once an enacted time or a treatment
-/// shows it.
+/// treatment behind. While the newest temp basal that Trio uploaded is within
+/// its planned duration, such a determination also counts as a loop cycle
+/// (`trioIdleCycle`, `trioCycleDuringTemp`). It does not show that the pump was
+/// reached: a pump that cannot be reached shows Not Looping once Trio needs a
+/// change from it or the temp basal's planned duration is over. A
+/// determination that asks for a change counts only once an enacted time or a
+/// treatment shows it.
 ///
 /// `pump.clock` remains the cycle time when Trio leaves out `enacted` (open
 /// loop), and for every other uploader. Loop records without `pump.clock` use
@@ -81,8 +83,9 @@ enum LastLoopTime {
     }
 
     /// The planned span of the newest temp basal that Trio uploaded, ignoring
-    /// entries dated more than a minute after `now`. Trio uploads a temp basal
-    /// with its planned duration and shortens it once the next one starts.
+    /// entries dated more than a minute after `now`. Trio 1.0 uploads a temp
+    /// basal with its planned duration and shortens it once the next one starts
+    /// or the pump is suspended.
     static func trioRunningTemp(treatments: [[String: AnyObject]], now: Date = Date()) -> ClosedRange<TimeInterval>? {
         let latest = now.timeIntervalSince1970 + 60
         guard let (start, entry) = treatments
@@ -96,9 +99,21 @@ enum LastLoopTime {
         return start ... (start + minutes * 60)
     }
 
+    /// The wordings oref uses for a determination that keeps the running temp basal.
+    private static let keepTempReason = try! NSRegularExpression(
+        pattern: #"no temp required|temp -?[\d.]+ (~|>~|~<|&gt;~|~&lt;) req"#
+    )
+
     /// The time of the Trio determination in `deviceStatus` when it keeps the
-    /// running temp basal and gives no bolus, or nil.
-    static func trioIdleCycle(deviceStatus: [String: AnyObject], formatter: ISO8601DateFormatter) -> TimeInterval? {
+    /// running temp basal and gives no bolus, or nil. Its reason must use one
+    /// of the wordings for keeping the temp, since Trio uploads a request to
+    /// cancel the temp with the same rate and duration. Times more than a
+    /// minute after `now` give nil.
+    static func trioIdleCycle(
+        deviceStatus: [String: AnyObject],
+        formatter: ISO8601DateFormatter,
+        now: Date = Date()
+    ) -> TimeInterval? {
         guard deviceStatus["device"] as? String == "Trio",
               let openaps = deviceStatus["openaps"] as? [String: AnyObject],
               let suggested = openaps["suggested"] as? [String: AnyObject]
@@ -112,10 +127,13 @@ enum LastLoopTime {
         if ((suggested["duration"] as? NSNumber)?.doubleValue ?? 0) > 0 {
             return nil
         }
-        if let reason = suggested["reason"] as? String, reason.range(of: "canceling temp", options: .caseInsensitive) != nil {
-            return nil
-        }
-        return (suggested["timestamp"] as? String).flatMap { formatter.date(from: $0) }?.timeIntervalSince1970
+        guard let reason = suggested["reason"] as? String,
+              keepTempReason.firstMatch(in: reason, range: NSRange(reason.startIndex..., in: reason)) != nil,
+              reason.range(of: "cancel", options: .caseInsensitive) == nil,
+              let time = (suggested["timestamp"] as? String).flatMap({ formatter.date(from: $0) })?.timeIntervalSince1970,
+              time <= now.timeIntervalSince1970 + 60
+        else { return nil }
+        return time
     }
 
     /// `idleCycle` when it ran while `runningTemp` was planned to run, otherwise nil.
