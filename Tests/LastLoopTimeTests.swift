@@ -167,4 +167,100 @@ struct LastLoopTimeTests {
         ]
         #expect(delivery(treatments) == seconds("2026-12-03T10:30:00.000Z"))
     }
+
+    // MARK: - Trio cycles during a running temp basal
+
+    private func tempBasal(at createdAt: String, minutes: Double?) -> [String: AnyObject] {
+        var entry: [String: Any] = ["eventType": "Temp Basal", "created_at": createdAt, "enteredBy": "Trio", "rate": 0.0]
+        entry["duration"] = minutes
+        return entry as [String: Any] as [String: AnyObject]
+    }
+
+    @Test("The newest Trio temp basal gives the running temp span")
+    func trioRunningTempSpan() {
+        let treatments = [
+            tempBasal(at: "2026-12-03T09:50:00.000Z", minutes: 5),
+            tempBasal(at: "2026-12-03T09:55:00.000Z", minutes: 90),
+            treatment("SMB", at: "2026-12-03T10:00:00.000Z"),
+        ]
+        let span = LastLoopTime.trioRunningTemp(treatments: treatments, now: now)
+        #expect(span?.lowerBound == seconds("2026-12-03T09:55:00.000Z"))
+        #expect(span?.upperBound == seconds("2026-12-03T11:25:00.000Z"))
+    }
+
+    @Test("A temp basal without duration gives no running temp")
+    func trioRunningTempWithoutDuration() {
+        #expect(LastLoopTime.trioRunningTemp(treatments: [tempBasal(at: "2026-12-03T09:55:00.000Z", minutes: 0)], now: now) == nil)
+        #expect(LastLoopTime.trioRunningTemp(treatments: [tempBasal(at: "2026-12-03T09:55:00.000Z", minutes: nil)], now: now) == nil)
+    }
+
+    private func idleStatus(
+        reason: String = "minGuardBG 34<70 75m left and 0 ~ req 0U/hr: no temp required",
+        duration: Double = 0,
+        units: Double? = nil,
+        received: Bool = true,
+        device: String = "Trio"
+    ) -> [String: AnyObject] {
+        var suggested: [String: Any] = ["timestamp": suggestedAt, "rate": 0.0, "duration": duration, "reason": reason]
+        suggested["units"] = units
+        let openaps: [String: Any] = ["suggested": suggested, "enacted": enacted(enactedAt, received: received)]
+        return ["device": device, "openaps": openaps] as [String: Any] as [String: AnyObject]
+    }
+
+    private func idleCycle(_ status: [String: AnyObject], at: Date? = nil) -> TimeInterval? {
+        LastLoopTime.trioIdleCycle(deviceStatus: status, formatter: formatter, now: at ?? now)
+    }
+
+    @Test("A Trio determination that keeps the temp is an idle cycle")
+    func trioIdleCycle() {
+        #expect(idleCycle(idleStatus()) == seconds(suggestedAt))
+    }
+
+    @Test("Determinations that ask for a change are no idle cycle")
+    func trioChangeIsNoIdleCycle() {
+        #expect(idleCycle(idleStatus(duration: 30)) == nil)
+        #expect(idleCycle(idleStatus(units: 0.6)) == nil)
+        #expect(idleCycle(idleStatus(reason: "Eventual BG 180 > 120; canceling temp")) == nil)
+        #expect(idleCycle(idleStatus(reason: "Eventual BG 110 in range, a temp basal is active, canceling current temp")) == nil)
+        #expect(idleCycle(idleStatus(reason: "Eventual BG 110 in range, no temp basal is active, doing nothing")) == nil)
+        #expect(idleCycle(idleStatus(reason: "")) == nil)
+    }
+
+    @Test("Every keep-the-temp wording is an idle cycle", arguments: [
+        "minGuardBG 34<70 75m left and 0 ~ req 0U/hr: no temp required",
+        "Eventual BG 92 < 120, temp 0 ~< req 0U/hr. ",
+        "Eventual BG 92 &lt; 120, temp 0 ~&lt; req 0U/hr. ",
+        "Eventual BG 232 >= 135,  insulinReq 0.4 temp 1.2 >~ req 1.1U/hr. ",
+        "Eventual BG 232 &gt;= 135, temp 1.2 &gt;~ req 1.1U/hr. ",
+        "100 in range: no temp required, temp 1 ~ req 1U/hr. ",
+    ])
+    func trioKeepTempWording(reason: String) {
+        #expect(idleCycle(idleStatus(reason: reason)) == seconds(suggestedAt))
+    }
+
+    @Test("An idle cycle dated in the future does not count")
+    func trioFutureIdleCycle() {
+        #expect(idleCycle(idleStatus(), at: Date(timeIntervalSince1970: seconds(suggestedAt) - 120)) == nil)
+    }
+
+    @Test("An idle cycle after an enact the pump missed does not count")
+    func trioIdleCycleAfterMissedEnact() {
+        #expect(idleCycle(idleStatus(received: false)) == nil)
+    }
+
+    @Test("Other uploaders have no idle cycle")
+    func otherUploaderIdleCycle() {
+        #expect(idleCycle(idleStatus(device: "openaps://iPhone")) == nil)
+    }
+
+    @Test("An idle cycle counts only while the temp is planned to run")
+    func trioIdleCycleDuringTemp() {
+        let temp = seconds("2026-12-03T10:00:00.000Z") ... seconds("2026-12-03T10:30:00.000Z")
+        let during = seconds("2026-12-03T10:20:00.000Z")
+        #expect(LastLoopTime.trioCycleDuringTemp(during, runningTemp: temp) == during)
+        #expect(LastLoopTime.trioCycleDuringTemp(seconds("2026-12-03T10:30:00.000Z"), runningTemp: temp) == nil)
+        #expect(LastLoopTime.trioCycleDuringTemp(seconds("2026-12-03T09:59:00.000Z"), runningTemp: temp) == nil)
+        #expect(LastLoopTime.trioCycleDuringTemp(during, runningTemp: nil) == nil)
+        #expect(LastLoopTime.trioCycleDuringTemp(nil, runningTemp: temp) == nil)
+    }
 }

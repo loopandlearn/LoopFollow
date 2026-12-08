@@ -374,6 +374,19 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
         .sink { Observable.shared.treatmentsKnownThroughID.value = nil }
         .store(in: &cancellables)
 
+        // Trio's running temp basal and idle determination belong to the site and device they were read for.
+        Publishers.MergeMany(
+            Storage.shared.url.$value.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            Storage.shared.device.$value.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            Storage.shared.downloadTreatments.$value.removeDuplicates().dropFirst().filter { !$0 }.map { _ in () }.eraseToAnyPublisher()
+        )
+        .receive(on: DispatchQueue.main)
+        .sink {
+            Observable.shared.trioRunningTemp.value = nil
+            Observable.shared.trioIdleCycle.value = nil
+        }
+        .store(in: &cancellables)
+
         // ShareClient captures the credentials at init, so it's rebuilt on any change.
         Publishers.MergeMany(
             Storage.shared.shareUserName.$value.map { _ in () }.eraseToAnyPublisher(),
