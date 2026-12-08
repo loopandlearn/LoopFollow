@@ -20,6 +20,16 @@ extension MainViewController {
         let speakProactiveLowBG = Storage.shared.speakProactiveLowBG.value
         let speakHighBG = Storage.shared.speakHighBG.value
 
+        // Compare at display precision, like the BG alarms, so a reading is spoken
+        // when the number on screen is at or past the limit shown in settings. The
+        // drop is rounded the same way as the spoken change.
+        let normalize = UnitSettingsStore.shared.normalizeToDisplayPrecision
+        let lowLimit = normalize(lowThreshold)
+        let highLimit = normalize(highThreshold)
+        let fastDropLimit = normalize(fastDropDelta)
+        func isAtOrBelowLow(_ mgdl: Int) -> Bool { normalize(Double(mgdl)) <= lowLimit }
+        func isAtOrAboveHigh(_ mgdl: Int) -> Bool { normalize(Double(mgdl)) >= highLimit }
+
         // Speak always
         if always {
             speakBG(currentValue: currentValue, previousValue: previousValue)
@@ -30,7 +40,7 @@ extension MainViewController {
 
         // Speak if low or last value was low
         if speakLowBG {
-            if currentValue <= Int(lowThreshold) || previousValue <= Int(lowThreshold) {
+            if isAtOrBelowLow(currentValue) || isAtOrBelowLow(previousValue) {
                 speakBG(currentValue: currentValue, previousValue: previousValue)
                 LogManager.shared.log(category: .general, message: "Speaking because of 'Low' condition.", isDebug: true)
                 return
@@ -42,11 +52,11 @@ extension MainViewController {
         // * next predictive value is low
         // * fast drop occurs below high
         if speakProactiveLowBG {
-            let predictiveTrigger = !predictionData.isEmpty && Double(predictionData.first!.sgv) <= lowThreshold
+            let predictiveTrigger = !predictionData.isEmpty && isAtOrBelowLow(predictionData.first!.sgv)
 
             if predictiveTrigger ||
-                currentValue <= Int(lowThreshold) || previousValue <= Int(lowThreshold) ||
-                (currentValue <= Int(highThreshold) && (previousValue - currentValue) >= Int(fastDropDelta))
+                isAtOrBelowLow(currentValue) || isAtOrBelowLow(previousValue) ||
+                (normalize(Double(currentValue)) <= highLimit && normalize(Double(previousValue - currentValue)) >= fastDropLimit)
             {
                 speakBG(currentValue: currentValue, previousValue: previousValue)
                 LogManager.shared.log(category: .general, message: "Speaking because of 'Proactive Low' condition. Predictive trigger: \(predictiveTrigger)", isDebug: true)
@@ -56,7 +66,7 @@ extension MainViewController {
 
         // Speak if high or if last value was high
         if speakHighBG {
-            if currentValue >= Int(highThreshold) || previousValue >= Int(highThreshold) {
+            if isAtOrAboveHigh(currentValue) || isAtOrAboveHigh(previousValue) {
                 speakBG(currentValue: currentValue, previousValue: previousValue)
                 LogManager.shared.log(category: .general, message: "Speaking because of 'High' condition.", isDebug: true)
                 return
@@ -81,12 +91,7 @@ extension MainViewController {
         }
 
         // 2. Now that we know we need to speak, activate the audio session.
-        let audioSession = AVAudioSession.sharedInstance()
-        do {
-            try audioSession.setCategory(.playback, mode: .default, options: .duckOthers)
-            try audioSession.setActive(true)
-        } catch {
-            LogManager.shared.log(category: .general, message: "speakBG, Failed to set up audio session: \(error)")
+        guard SpeechOutput.shared.activateAudioSession() else {
             return
         }
 
@@ -104,6 +109,6 @@ extension MainViewController {
         // 5. Speak.
         let speechUtterance = AVSpeechUtterance(string: announcementText)
         speechUtterance.voice = AVSpeechSynthesisVoice(language: voiceLanguageCode)
-        speechSynthesizer.speak(speechUtterance)
+        SpeechOutput.shared.speak(speechUtterance)
     }
 }

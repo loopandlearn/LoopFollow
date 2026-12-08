@@ -11,6 +11,7 @@ struct TherapyProfilesView: View {
     @ObservedObject private var therapyProfiles = Observable.shared.therapyProfiles
     @ObservedObject private var remoteCommands = Storage.shared.remoteCommands
     @ObservedObject private var loopRemoteCommands = Storage.shared.loopRemoteCommands
+    @ObservedObject private var tracker = RemoteCommandTracker.shared
     @State private var sheet: ListSheet?
 
     /// A sheet opened from the list. It keeps the profiles it was opened with, and is attached to the list itself,
@@ -47,20 +48,29 @@ struct TherapyProfilesView: View {
                     .foregroundColor(.secondary)
             }
 
-            if let profileSet = therapyProfiles.value, !visibleProfiles(profileSet).isEmpty {
+            if let profileSet = tracker.shownProfiles(therapyProfiles.value), !visibleProfiles(profileSet).isEmpty {
                 Section(
                     header: Text("Profiles"),
-                    footer: uploadedFooter(profileSet.uploadedAt)
+                    footer: profilesFooter(profileSet)
                 ) {
                     ForEach(visibleProfiles(profileSet)) { profile in
                         NavigationLink(destination: TherapyProfilePreviewView(remote: remote, name: profile.name)) {
                             HStack {
                                 Text(profile.name)
                                 Spacer()
+                                if !ProfileValidation.activationProblems(profile, limits: profileSet.limits).isEmpty {
+                                    Text("Outside Limits")
+                                        .font(.caption)
+                                        .foregroundColor(.orange)
+                                }
                                 if profileSet.isActive(profile) {
                                     Text("Active")
                                         .font(.caption)
                                         .foregroundColor(.green)
+                                } else if let status = switchStatus(profile) {
+                                    Text(status.text(remote: remote))
+                                        .font(.caption)
+                                        .foregroundColor(status == .waiting ? .secondary : .orange)
                                 }
                             }
                         }
@@ -97,6 +107,12 @@ struct TherapyProfilesView: View {
             }
         }
         .navigationBarTitle("Remote Profiles", displayMode: .inline)
+        .onAppear { TaskScheduler.shared.rescheduleTask(id: .profile, to: Date()) }
+        .task(id: awaitsUpload) {
+            while awaitsUpload, (try? await Task.sleep(for: .seconds(Self.uploadCheckInterval))) != nil {
+                TaskScheduler.shared.rescheduleTask(id: .profile, to: Date())
+            }
+        }
         .sheet(item: $sheet) { sheet in
             switch sheet.kind {
             case let .newProfile(source):
@@ -118,12 +134,44 @@ struct TherapyProfilesView: View {
         }
     }
 
-    private func uploadedFooter(_ date: Date?) -> Text {
-        guard let date else { return Text("") }
+    /// Seconds between loads of the profiles while a confirmed switch is missing from the uploaded profiles.
+    private static let uploadCheckInterval = 15
+
+    private var awaitsUpload: Bool {
+        guard let loaded = therapyProfiles.value, let confirmed = tracker.confirmedSwitch else { return false }
+        return confirmed.isAwaitingUpload(in: loaded)
+    }
+
+    private func switchStatus(_ profile: TherapyProfile) -> ProfileSwitchRowStatus? {
+        ProfileSwitchRowStatus(state: tracker.states[remote.key(.activate, name: profile.name)], remote: remote)
+    }
+
+    private func profilesFooter(_ profileSet: TherapyProfileSet) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let waiting = visibleProfiles(profileSet).first(where: { !profileSet.isActive($0) && switchStatus($0) == .waiting }) {
+                Text("The switch to “\(waiting.name)” was sent. The list shows it as active once \(remote.appName) confirms it. Until then \(remote.appName) may still be dosing with the profile marked Active.")
+            }
+            if awaitsUpload, let confirmed = tracker.confirmedSwitch {
+                Text("\(remote.appName) confirmed the switch to “\(confirmed.name)” at \(Self.time(confirmed.confirmedAt)). Its upload to Nightscout has not arrived yet, so the rest of this list is from the upload before the switch.")
+            }
+            if let date = profileSet.uploadedAt {
+                Text("Uploaded by \(remote.appName) \(Self.dateTime(date)).")
+            }
+        }
+    }
+
+    private static func time(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
+    private static func dateTime(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.dateStyle = .short
         formatter.timeStyle = .short
-        return Text("Uploaded by \(remote.appName) \(formatter.string(from: date)).")
+        return formatter.string(from: date)
     }
 }
 
@@ -171,7 +219,7 @@ struct TherapyProfilePreviewView: View {
         remote.acceptedCommands(profileDocument: remoteCommands.value, loopDeviceStatus: loopRemoteCommands.value)
     }
 
-    private var profileSet: TherapyProfileSet? { therapyProfiles.value }
+    private var profileSet: TherapyProfileSet? { tracker.shownProfiles(therapyProfiles.value) }
 
     private var profile: TherapyProfile? { profileSet?.profile(named: name) }
 
@@ -185,6 +233,26 @@ struct TherapyProfilePreviewView: View {
         guard !isActive, let profile, let active = profileSet?.activeProfile else { return nil }
         let increases = ProfileInsulinComparison.increases(from: active.values, to: profile.values)
         return increases.isEmpty ? nil : (active, increases)
+    }
+
+    /// Why the app would refuse to activate this profile under the limits it shared.
+    private var activationProblems: [String] {
+        guard let profile else { return [] }
+        return ProfileValidation.activationProblems(profile, limits: profileSet?.limits)
+    }
+
+    /// The note for the activation confirmation: the target is outside the limits, or the active profile itself no
+    /// longer fits them.
+    private var activationLimitsText: String? {
+        if !activationProblems.isEmpty {
+            return "This profile is outside the limits \(remote.appName) shared, so \(remote.appName) will likely refuse it."
+        }
+        guard !isActive, let active = profileSet?.activeProfile,
+              !ProfileValidation.activationProblems(active, limits: profileSet?.limits).isEmpty
+        else { return nil }
+        let blocked = ProfileEditing.blocker(for: active, limits: profileSet?.limits, remote: remote) != nil
+        return "\(active.name) no longer fits the limits \(remote.appName) shared, so \(remote.appName) would refuse to activate it again"
+            + (blocked ? "." : " until it is edited.")
     }
 
     private var activateKey: String { remote.key(.activate, name: name) }
@@ -241,6 +309,20 @@ struct TherapyProfilePreviewView: View {
         List {
             Section(footer: Text("\(remote.appName) writes the basal rates to the pump when the profile is activated.")) {
                 Text(isActive ? "This is the active profile. \(remote.appName) doses insulin with these values." : "Review the profile before activating it in \(remote.appName).")
+                if !activationProblems.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(isActive
+                            ? "This profile no longer fits the limits \(remote.appName) shared. It stays active, but once another profile is activated, \(remote.appName) would refuse to activate it again" + (editBlocker == nil ? " until it is edited." : ".")
+                            : "\(remote.appName) would refuse to activate this profile under the limits it shared." + (editBlocker == nil ? " Edit it to fit them first." : ""),
+                            systemImage: "exclamationmark.triangle")
+                            .foregroundColor(.orange)
+                        ForEach(activationProblems, id: \.self) { problem in
+                            Text(problem)
+                                .font(.footnote)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
                 if let activationIncreases {
                     MoreInsulinWarning(
                         increases: activationIncreases.increases,
@@ -336,6 +418,7 @@ struct TherapyProfilePreviewView: View {
                 title: Text("Activate \(name) in \(remote.appName)?"),
                 message: Text("\(remote.appName) replaces its correction range, carb ratios, basal rates and insulin sensitivities with these values and writes the basal rates to the pump. Dosing changes right away."
                     + (profileSet.flatMap { ScheduledSwitches.holdText($0.scheduledSwitches) }.map { " " + $0 } ?? "")
+                    + (activationLimitsText.map { " " + $0 } ?? "")
                     + MoreInsulinWarning.sentence(activationIncreases?.increases ?? [], comparedWith: activationIncreases?.active.name ?? "")),
                 primaryButton: .default(Text("Activate")) { send(.activate, fingerprint: fingerprint) },
                 secondaryButton: .cancel()

@@ -11,28 +11,26 @@ struct TrioRemoteControlView: View {
     @Environment(\.presentationMode) var presentationMode
 
     var body: some View {
-        NavigationView {
-            VStack {
-                let columns = [
-                    GridItem(.flexible(), spacing: 16),
-                    GridItem(.flexible(), spacing: 16),
-                ]
+        VStack {
+            let columns = [
+                GridItem(.flexible(), spacing: 16),
+                GridItem(.flexible(), spacing: 16),
+            ]
 
-                LazyVGrid(columns: columns, spacing: 16) {
-                    CommandButtonView(command: "Meal", iconName: "fork.knife", destination: MealView())
-                    CommandButtonView(command: "Bolus", iconName: "syringe", destination: BolusView())
-                    CommandButtonView(command: "Temp Target", iconName: "scope", destination: TempTargetView(), isActive: activeTempTarget.value != nil)
-                    CommandButtonView(command: "Overrides", iconName: "slider.horizontal.3", destination: OverrideView(), isActive: activeOverrideNote.value != nil)
-                    if ProfileRemote.trio.supportsAny(in: remoteCommands.value) {
-                        CommandButtonView(command: "Profiles", iconName: "arrow.triangle.2.circlepath", destination: TherapyProfilesView(remote: .trio))
-                    }
+            LazyVGrid(columns: columns, spacing: 16) {
+                CommandButtonView(command: "Meal", iconName: "fork.knife", destination: MealView())
+                CommandButtonView(command: "Bolus", iconName: "syringe", destination: BolusView())
+                CommandButtonView(command: "Temp Target", iconName: "scope", destination: TempTargetView(), isActive: activeTempTarget.value != nil)
+                CommandButtonView(command: "Overrides", iconName: "slider.horizontal.3", destination: OverrideView(), isActive: activeOverrideNote.value != nil)
+                if ProfileRemote.trio.supportsAny(in: remoteCommands.value) {
+                    CommandButtonView(command: "Profiles", iconName: "arrow.triangle.2.circlepath", destination: TherapyProfilesView(remote: .trio))
                 }
-                .padding(.horizontal)
-
-                Spacer()
             }
-            .navigationBarTitle("Trio Remote Control", displayMode: .inline)
+            .padding(.horizontal)
+
+            Spacer()
         }
+        .navigationBarTitle("Trio Remote Control", displayMode: .inline)
     }
 }
 

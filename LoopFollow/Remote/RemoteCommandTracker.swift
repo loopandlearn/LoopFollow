@@ -30,13 +30,17 @@ final class RemoteCommandTracker: ObservableObject {
     @Published private(set) var states: [String: State] = [:]
     /// The last profile command sent under each key.
     private(set) var profileCommands: [String: ProfileCommand] = [:]
+    /// The profile switch Loop or Trio last confirmed in a reply.
+    @Published private(set) var confirmedSwitch: ConfirmedProfileSwitch?
 
     let trioAcks = TRCMealAckAdapter()
     private let timeout: TimeInterval
+    private let loadedProfiles: () -> TherapyProfileSet?
     private var timeouts: [String: DispatchWorkItem] = [:]
 
-    init(timeout: TimeInterval = 60) {
+    init(timeout: TimeInterval = 60, loadedProfiles: @escaping () -> TherapyProfileSet? = { Observable.shared.therapyProfiles.value }) {
         self.timeout = timeout
+        self.loadedProfiles = loadedProfiles
     }
 
     func isBusy(key: String) -> Bool {
@@ -74,6 +78,9 @@ final class RemoteCommandTracker: ObservableObject {
             self.timeouts[key]?.cancel()
             self.timeouts[key] = nil
             self.states[key] = .done(success: success, message: message, outdated: outdated)
+            if success, case let .activate(profile)? = self.profileCommands[key] {
+                self.confirmedSwitch = ConfirmedProfileSwitch(name: profile.name, confirmedAt: Date(), baseUploadedAt: self.loadedProfiles()?.uploadedAt)
+            }
             let outcome = ProfileRemote.isProfileCommandKey(key) ? "outdated=\(outdated)" : message
             LogManager.shared.log(category: .apns, message: "Remote command for \(Self.logKey(key)) finished: success=\(success) \(outcome)")
             NotificationCenter.default.post(name: .remoteMealCommandDidComplete, object: nil, userInfo: ["key": key, "success": success])
@@ -127,6 +134,11 @@ final class RemoteCommandTracker: ObservableObject {
                 self.resolve(key: key, success: true, message: remote.seenMessage(command))
             }
         }
+    }
+
+    /// The profiles to show for the loaded `set`: with a confirmed switch its upload does not have yet.
+    func shownProfiles(_ set: TherapyProfileSet?) -> TherapyProfileSet? {
+        set.map { confirmedSwitch?.applied(to: $0) ?? $0 }
     }
 
     private func onMain(_ work: @escaping () -> Void) {

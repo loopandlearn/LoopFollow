@@ -10,7 +10,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         LogManager.shared.log(category: .general, message: "App started")
-        LogManager.shared.cleanupOldLogs()
         ExitDiagnostics.shared.start()
         HubClient.shared.observeChanges()
         HubAlarmSnoozeBridge.shared.setHandler { @MainActor alarmID in
@@ -85,15 +84,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // window — poisoned defaults would discard real history. Runs synchronously
         // on a normal launch.
         StorageReadiness.whenReady {
-            // SHA change fires an immediate ping (the scheduler can't notice an app
-            // update); otherwise the 24h scheduler handles cadence. See Telemetry.swift.
-            TelemetryClient.shared.recordColdLaunch()
-            Task.detached {
-                if TelemetryClient.shared.buildShaChangedSinceLastSend() {
-                    await TelemetryClient.shared.maybeSend()
-                }
-                TelemetryClient.shared.scheduleRecurring()
-            }
+            TelemetryClient.shared.start()
         }
 
         return true
@@ -239,8 +230,6 @@ extension Notification.Name {
 /// the window; this class only handles the events UIKit routes to the scene
 /// delegate instead of the application delegate.
 final class AppSceneDelegate: NSObject, UIWindowSceneDelegate {
-    private let speechSynthesizer = AVSpeechSynthesizer()
-
     /// A quick action used to cold-launch the app arrives in the connection
     /// options; windowScene(_:performActionFor:) is not called for that launch.
     func scene(_: UIScene, willConnectTo _: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
@@ -264,7 +253,9 @@ final class AppSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
         Storage.shared.speakBG.value.toggle()
         let message = Storage.shared.speakBG.value ? "BG Speak is now on" : "BG Speak is now off"
-        speechSynthesizer.speak(AVSpeechUtterance(string: message))
+        if SpeechOutput.shared.activateAudioSession() {
+            SpeechOutput.shared.speak(AVSpeechUtterance(string: message))
+        }
         return true
     }
 
@@ -320,6 +311,13 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         // The hub's Speak BG: the app on screen shows the reading, so only the speech plays.
         if content.userInfo["lfhubSpeak"] != nil {
             completionHandler([.sound, .list])
+            return
+        }
+
+        // Loop's and Trio's replies to remote commands stay in Notification Center to be read later.
+        // Alarms are handled on screen, and a listed alarm's snooze action would act on the current alarm.
+        if content.userInfo["command_status"] != nil {
+            completionHandler([.banner, .list, .sound, .badge])
             return
         }
 
