@@ -47,6 +47,10 @@ class Observable {
 
     var alertLastLoopTime = ObservableValue<TimeInterval?>(default: nil)
     var previousAlertLastLoopTime = ObservableValue<TimeInterval?>(default: nil)
+    /// The planned span of Trio's newest uploaded temp basal, see `LastLoopTime.trioRunningTemp`.
+    var trioRunningTemp = ObservableValue<ClosedRange<TimeInterval>?>(default: nil)
+    /// Trio's newest determination that kept the running temp basal, see `LastLoopTime.trioIdleCycle`.
+    var trioIdleCycle = ObservableValue<TimeInterval?>(default: nil)
     var deviceRecBolus = ObservableValue<Double?>(default: nil)
     /// When the loop cycle behind `deviceRecBolus` ran. Unlike `alertLastLoopTime`,
     /// a failed cycle, which keeps the previous recommendation, does not move it.
