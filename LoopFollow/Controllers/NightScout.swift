@@ -37,6 +37,8 @@ extension MainViewController {
         var sgv: Int
         /// The Treatments list entry this dot opens.
         var detail: Treatment? = nil
+        /// Insulin given outside the pump and logged in Trio or iAPS (`External Insulin` treatment).
+        var isExternal: Bool = false
     }
 
     // NS Bolus Data  Struct
