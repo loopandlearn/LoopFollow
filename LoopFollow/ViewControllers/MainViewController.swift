@@ -384,6 +384,8 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
         .sink {
             Observable.shared.trioRunningTemp.value = nil
             Observable.shared.trioIdleCycle.value = nil
+            Observable.shared.trioEnactedTime.value = nil
+            Observable.shared.trioTempRequest.value = nil
         }
         .store(in: &cancellables)
 

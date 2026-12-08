@@ -291,7 +291,9 @@ extension MainViewController {
             LastLoopTime.trioPumpDelivery(treatments: treatments),
             LastLoopTime.trioCycleDuringTemp(
                 Observable.shared.trioIdleCycle.value,
-                runningTemp: Observable.shared.trioRunningTemp.value
+                runningTemp: Observable.shared.trioRunningTemp.value,
+                enacted: Observable.shared.trioEnactedTime.value,
+                request: Observable.shared.trioTempRequest.value
             ),
         ].compactMap({ $0 }).max(),
             deliveryTime > (Observable.shared.alertLastLoopTime.value ?? 0)
