@@ -23,6 +23,13 @@ struct AlarmListView: View {
     @State private var deleteAfterDismiss: UUID?
     @State private var selectedAlarm: Alarm?
     @State private var searchText = ""
+    @State private var openedFromMenuSearch = false
+    @State private var pickerSearch = ""
+    private let menuSearchTarget: AlarmsContainerView.MenuSearchTarget?
+
+    init(menuSearchTarget: AlarmsContainerView.MenuSearchTarget? = nil) {
+        self.menuSearchTarget = menuSearchTarget
+    }
 
     // MARK: - Search
 
@@ -124,10 +131,16 @@ struct AlarmListView: View {
         .navigationBarTitle("Alarms", displayMode: .inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { sheetInfo = .picker } label: { Image(systemName: "plus") }
+                Button {
+                    pickerSearch = ""
+                    sheetInfo = .picker
+                } label: { Image(systemName: "plus") }
             }
         }
-        .onAppear { now = Date() }
+        .onAppear {
+            now = Date()
+            openMenuSearchTarget()
+        }
         .onChange(of: scenePhase) { phase in
             if phase == .active { now = Date() }
         }
@@ -179,6 +192,21 @@ struct AlarmListView: View {
 
     // MARK: - Sheet Management
 
+    private func openMenuSearchTarget() {
+        guard let target = menuSearchTarget, !openedFromMenuSearch else { return }
+        openedFromMenuSearch = true
+        switch target {
+        case let .alarm(id):
+            if let alarm = store.value.first(where: { $0.id == id }) {
+                selectedAlarm = alarm
+                sheetInfo = .editor(id: id, isNew: false)
+            }
+        case let .addAlarm(type):
+            pickerSearch = type.rawValue
+            sheetInfo = .picker
+        }
+    }
+
     private func handleSheetDismiss() {
         if let id = deleteAfterDismiss,
            let idx = store.value.firstIndex(where: { $0.id == id })
@@ -192,7 +220,7 @@ struct AlarmListView: View {
     private func sheetContent(for info: SheetInfo) -> some View {
         switch info {
         case .picker:
-            AddAlarmSheet { type in
+            AddAlarmSheet(initialSearch: pickerSearch) { type in
                 let new = Alarm(type: type)
                 store.value.append(new)
                 // First alarm the user adds is the moment notifications become

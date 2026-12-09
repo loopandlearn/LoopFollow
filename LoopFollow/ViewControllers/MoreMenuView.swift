@@ -14,6 +14,7 @@ struct MoreMenuView: View {
     @State private var currentVersion: String = AppVersionManager().version()
     @State private var searchText = ""
     @ObservedObject private var nightscoutURL = Storage.shared.url
+    @ObservedObject private var alarms = Storage.shared.alarms
 
     private var isSearching: Bool {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -103,7 +104,7 @@ struct MoreMenuView: View {
 
         // Support & Community
         Section("Support & Community") {
-            ForEach(MoreMenuView.supportLinks, id: \.url) { link in
+            ForEach(MenuSearchIndex.supportLinks, id: \.url) { link in
                 Link(destination: link.url) {
                     HStack {
                         Label(link.title, systemImage: link.icon)
@@ -145,70 +146,15 @@ struct MoreMenuView: View {
 
     // MARK: - Search
 
-    /// External Support & Community links, shared by the menu and search so their
-    /// titles live in one place.
-    private static let supportLinks: [(title: String, icon: String, url: URL)] = [
-        ("LoopFollow Docs", "book", URL(string: "https://loopfollowdocs.org/")!),
-        ("Loop and Learn Discord", "bubble.left.and.bubble.right", URL(string: "https://discord.gg/KQgk3gzuYU")!),
-        ("LoopFollow Facebook Group", "person.2.fill", URL(string: "https://www.facebook.com/groups/loopfollowlnl")!),
-    ]
-
-    /// The searchable universe, assembled from the same sources that render the
-    /// menu — the Settings routes, the tab features, and the static rows — so it
-    /// never needs to be kept in sync by hand.
-    private var searchItems: [MenuSearchItem] {
-        var items: [MenuSearchItem] = [
-            MenuSearchItem(title: "Settings", icon: "gearshape", keywords: [], kind: .settings(.settings)),
-        ]
-
-        let settingsSections = SettingsRoute.menuSections(nightscoutConfigured: !nightscoutURL.value.isEmpty)
-
-        for (_, routes) in settingsSections {
-            for route in routes {
-                items.append(MenuSearchItem(title: route.title, icon: route.icon, keywords: route.keywords, kind: .settings(route)))
-            }
-        }
-
-        for item in TabItem.featureOrder {
-            items.append(MenuSearchItem(title: item.displayName, icon: item.icon, keywords: [], kind: .feature(item)))
-        }
-
-        items.append(MenuSearchItem(title: "View Log", icon: "doc.text.magnifyingglass", keywords: ["logging"], kind: .viewLog))
-        items.append(MenuSearchItem(title: "Share Logs", icon: "square.and.arrow.up", keywords: ["logging"], kind: .shareLogs))
-
-        for link in MoreMenuView.supportLinks {
-            items.append(MenuSearchItem(title: link.title, icon: link.icon, keywords: ["support", "community"], kind: .link(link.url)))
-        }
-
-        // Bottom-level settings inside each sub-screen. A hit opens the screen
-        // that contains the setting. Appended last so screen- and feature-level
-        // matches rank above individual settings.
-        for (_, routes) in settingsSections {
-            for route in routes {
-                for leaf in route.leaves {
-                    items.append(MenuSearchItem(
-                        title: leaf.title,
-                        icon: route.icon,
-                        keywords: leaf.keywords,
-                        kind: .settings(route),
-                        subtitle: "Settings → \(route.title)"
-                    ))
-                }
-            }
-        }
-
-        return items
-    }
-
     private var filteredSearchItems: [MenuSearchItem] {
-        searchItems.filter(matches)
-    }
-
-    private func matches(_ item: MenuSearchItem) -> Bool {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return true }
-        return item.title.localizedCaseInsensitiveContains(query)
-            || item.keywords.contains { $0.localizedCaseInsensitiveContains(query) }
+        MenuSearchIndex.filter(
+            MenuSearchIndex.items(
+                nightscoutConfigured: !nightscoutURL.value.isEmpty,
+                remote: .current,
+                alarms: alarms.value
+            ),
+            query: searchText
+        )
     }
 
     @ViewBuilder
@@ -229,6 +175,14 @@ struct MoreMenuView: View {
             FullRowButton(showsChevron: true) { selectFeature(feature) } label: {
                 Label(item.title, systemImage: item.icon)
             }
+        case let .remote(entry):
+            FullRowButton(showsChevron: true) { pendingRoute = .remoteCommand(entry) } label: {
+                searchRowLabel(item)
+            }
+        case let .alarm(target):
+            FullRowButton(showsChevron: true) { pendingRoute = .alarm(target) } label: {
+                searchRowLabel(item)
+            }
         case .viewLog:
             FullRowButton(showsChevron: true) { pendingRoute = .log } label: {
                 Label(item.title, systemImage: item.icon)
@@ -246,6 +200,21 @@ struct MoreMenuView: View {
                         .foregroundStyle(.tertiary)
                 }
             }
+        }
+    }
+
+    private func searchRowLabel(_ item: MenuSearchItem) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                if let subtitle = item.subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } icon: {
+            Image(systemName: item.icon)
         }
     }
 
@@ -354,39 +323,6 @@ struct MoreMenuView: View {
     }
 }
 
-// MARK: – Search model
-
-/// A single searchable menu entry. Assembled from the menu's existing data
-/// sources (see `MoreMenuView.searchItems`); `kind` carries how tapping it
-/// should behave so results reuse the same navigation as the live rows.
-private struct MenuSearchItem: Identifiable {
-    let title: String
-    let icon: String
-    let keywords: [String]
-    let kind: Kind
-    var subtitle: String? = nil
-
-    enum Kind {
-        case settings(SettingsRoute)
-        case feature(TabItem)
-        case viewLog
-        case shareLogs
-        case link(URL)
-    }
-
-    var id: String {
-        // Leaf settings share their screen's route, so the title is part of
-        // the identity.
-        switch kind {
-        case let .settings(route): return "settings.\(route).\(title)"
-        case let .feature(item): return "feature.\(item.rawValue)"
-        case .viewLog: return "viewLog"
-        case .shareLogs: return "shareLogs"
-        case let .link(url): return "link.\(url.absoluteString)"
-        }
-    }
-}
-
 // MARK: – Full-row tappable button
 
 private struct FullRowButton<Label: View>: View {
@@ -422,6 +358,8 @@ enum MenuRoute: Hashable {
     case treatments
     case stats
     case log
+    case remoteCommand(RemoteCommandScreen.Entry)
+    case alarm(AlarmsContainerView.MenuSearchTarget)
 
     init(_ item: TabItem) {
         switch item {
@@ -446,6 +384,8 @@ enum MenuRoute: Hashable {
         case .treatments: TreatmentsView()
         case .stats: AggregatedStatsContentView(mainViewController: MainViewController.shared)
         case .log: LogView()
+        case let .remoteCommand(entry): entry.destination
+        case let .alarm(target): AlarmsContainerView(embedsInNavigationStack: false, menuSearchTarget: target)
         }
     }
 }
