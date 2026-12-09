@@ -4,7 +4,7 @@
 import SwiftUI
 
 private enum SheetInfo: Identifiable {
-    case picker
+    case picker(search: String)
     case editor(id: UUID, isNew: Bool)
 
     var id: UUID {
@@ -24,7 +24,6 @@ struct AlarmListView: View {
     @State private var selectedAlarm: Alarm?
     @State private var searchText = ""
     @State private var openedFromMenuSearch = false
-    @State private var pickerSearch = ""
     private let menuSearchTarget: AlarmsContainerView.MenuSearchTarget?
 
     init(menuSearchTarget: AlarmsContainerView.MenuSearchTarget? = nil) {
@@ -131,10 +130,7 @@ struct AlarmListView: View {
         .navigationBarTitle("Alarms", displayMode: .inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button {
-                    pickerSearch = ""
-                    sheetInfo = .picker
-                } label: { Image(systemName: "plus") }
+                Button { sheetInfo = .picker(search: "") } label: { Image(systemName: "plus") }
             }
         }
         .onAppear {
@@ -202,8 +198,7 @@ struct AlarmListView: View {
                 sheetInfo = .editor(id: id, isNew: false)
             }
         case let .addAlarm(type):
-            pickerSearch = type.rawValue
-            sheetInfo = .picker
+            sheetInfo = .picker(search: type.rawValue)
         }
     }
 
@@ -219,8 +214,8 @@ struct AlarmListView: View {
     @ViewBuilder
     private func sheetContent(for info: SheetInfo) -> some View {
         switch info {
-        case .picker:
-            AddAlarmSheet(initialSearch: pickerSearch) { type in
+        case let .picker(search):
+            AddAlarmSheet(initialSearch: search) { type in
                 let new = Alarm(type: type)
                 store.value.append(new)
                 // First alarm the user adds is the moment notifications become

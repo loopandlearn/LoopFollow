@@ -17,10 +17,11 @@ struct LoopAPNSRemoteView: View {
                 GridItem(.flexible(), spacing: 16),
             ]
 
-            if viewModel.loopAPNSSetup {
+            let state = RemoteCommandScreen.State.current
+            if state.loopAPNSSetup {
                 // Show Loop APNS command buttons if APNS setup configured
                 LazyVGrid(columns: columns, spacing: 16) {
-                    ForEach(RemoteCommandScreen.entries(for: .current), id: \.self) { entry in
+                    ForEach(RemoteCommandScreen.entries(for: state), id: \.self) { entry in
                         if entry.isAvailable {
                             CommandButtonView(command: entry.screen.title, iconName: entry.screen.icon, destination: entry.destination, isActive: entry.screen == .overrides && activeOverrideNote.value != nil)
                         } else {

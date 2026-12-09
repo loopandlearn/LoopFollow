@@ -15,6 +15,10 @@ struct MoreMenuView: View {
     @State private var searchText = ""
     @ObservedObject private var nightscoutURL = Storage.shared.url
     @ObservedObject private var alarms = Storage.shared.alarms
+    @ObservedObject private var remoteType = Storage.shared.remoteType
+    @ObservedObject private var device = Storage.shared.device
+    @ObservedObject private var remoteCommands = Storage.shared.remoteCommands
+    @ObservedObject private var loopRemoteCommands = Storage.shared.loopRemoteCommands
 
     private var isSearching: Bool {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -176,7 +180,7 @@ struct MoreMenuView: View {
                 Label(item.title, systemImage: item.icon)
             }
         case let .remote(entry):
-            FullRowButton(showsChevron: true) { pendingRoute = .remoteCommand(entry) } label: {
+            FullRowButton(showsChevron: true) { openRemoteCommand(entry) } label: {
                 searchRowLabel(item)
             }
         case let .alarm(target):
@@ -201,6 +205,12 @@ struct MoreMenuView: View {
                 }
             }
         }
+    }
+
+    /// Opens a command screen only while the Remote tab still offers it; remote settings can change while results show.
+    private func openRemoteCommand(_ entry: RemoteCommandScreen.Entry) {
+        guard RemoteCommandScreen.entries(for: .current).contains(where: { $0 == entry && $0.isAvailable }) else { return }
+        pendingRoute = .remoteCommand(entry)
     }
 
     private func searchRowLabel(_ item: MenuSearchItem) -> some View {
