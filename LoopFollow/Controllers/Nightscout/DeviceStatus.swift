@@ -262,7 +262,7 @@ extension MainViewController {
 
         // Start the timer based on the timestamp
         let now = dateTimeUtils.getNowTimeIntervalUTC()
-        let secondsAgo = now - (Observable.shared.alertLastLoopTime.value ?? 0)
+        let secondsAgo = max(0, now - (Observable.shared.alertLastLoopTime.value ?? 0))
 
         DispatchQueue.main.async {
             var interval: Double

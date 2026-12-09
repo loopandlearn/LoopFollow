@@ -316,4 +316,24 @@ struct LastLoopTimeTests {
             #expect(LastLoopTime.trioCycleDuringTemp(idle, runningTemp: temp, enacted: start - 600, request: start - 1) == idle)
         }
     }
+
+    // MARK: - Clocks running ahead
+
+    @Test("A loop time up to a minute after now counts, a later one does not", arguments: [
+        ("2026-12-03T10:00:59Z", true), ("2026-12-03T10:01:01Z", false), ("2037-01-01T00:00:00Z", false),
+    ])
+    func futureLoopTime(time: String, counts: Bool) {
+        let now = seconds("2026-12-03T10:00:00Z")
+        let at = Date(timeIntervalSince1970: now)
+        let trio = trioStatus(enacted: enacted(time), clock: "2026-12-03T09:59:00Z")
+        let loop = ["device": "loop://iPhone", "pump": ["clock": time]] as [String: Any] as [String: AnyObject]
+        let loopTimestamp = ["device": "loop://iPhone", "loop": ["timestamp": time]] as [String: Any] as [String: AnyObject]
+        let openAPS = trioStatus(clock: time, device: "openaps://AndroidAPS")
+        for status in [trio, loop, loopTimestamp, openAPS] {
+            #expect(LastLoopTime.resolve(deviceStatus: status, formatter: formatter, now: at) == (counts ? seconds(time) : nil))
+        }
+        #expect(LastLoopTime.trioEnactedTime(deviceStatus: trio, formatter: formatter, now: at) == (counts ? seconds(time) : nil))
+        let request = ["device": "Trio", "openaps": ["suggested": ["deliverAt": time, "duration": 30]]] as [String: Any] as [String: AnyObject]
+        #expect(LastLoopTime.trioTempRequest(deviceStatus: request, formatter: formatter, now: at) == (counts ? seconds(time) : nil))
+    }
 }
