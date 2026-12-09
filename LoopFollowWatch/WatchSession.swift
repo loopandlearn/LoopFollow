@@ -18,10 +18,8 @@ final class WatchSession: NSObject, ObservableObject {
     static let phoneStaleAfter: TimeInterval = 10 * 60
     /// Minimum time between two fetches made by the watch itself.
     private static let standaloneInterval: TimeInterval = 60
-    /// A shown reading older than this is worth a fetch even while the phone's state is
-    /// recent: the phone may have built it before the newest reading, or its update never arrived.
-    static let readingStaleAfter: TimeInterval = 6 * 60
-    /// Minimum time between those fetches, which find nothing new during a sensor gap.
+    /// Minimum time between fetches for a stale reading while the phone's state is recent;
+    /// during a sensor gap they find nothing new.
     private static let readingCheckInterval: TimeInterval = 3 * 60
     /// After a command sent without the phone, the watch fetches this many seconds
     /// after the send instead of waiting for its regular minute, until the change shows up.
@@ -61,9 +59,20 @@ final class WatchSession: NSObject, ObservableObject {
     }
 
     /// True while the shown reading is young enough that Nightscout or Dexcom has nothing newer.
+    /// Even while the phone's state is recent, an older one is worth a fetch: the phone may have
+    /// built it before the newest reading, or its update never arrived.
     var isReadingCurrent: Bool {
-        guard let updatedAt = state?.snapshot?.updatedAt else { return false }
-        return Date().timeIntervalSince(updatedAt) < Self.readingStaleAfter
+        !StandaloneFetcher.isReadingStale(state)
+    }
+
+    /// The complication fetches on its own too, and may have stored a newer reading
+    /// while the app was not running.
+    private func adoptStoredIfNewer() {
+        guard let stored = WatchStateStore.load(),
+              let newest = stored.snapshot?.updatedAt,
+              newest > (state?.snapshot?.updatedAt ?? .distantPast)
+        else { return }
+        state = stored
     }
 
     /// Asks the phone for fresh state; the application context covers the case
@@ -79,6 +88,7 @@ final class WatchSession: NSObject, ObservableObject {
     /// Fetches from Nightscout or Dexcom when the shown reading or the phone's data is stale and
     /// the phone does not answer or sleeps in LoopFollow Hub mode.
     func refreshIfNeeded() async {
+        adoptStoredIfNewer()
         guard !isPhoneDataFresh || !isReadingCurrent else { return }
         if credentials?.phoneSleeps != true, session.activationState == .activated, session.isReachable {
             let asked = lastPhoneBuiltAt
