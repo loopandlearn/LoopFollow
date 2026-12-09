@@ -18,6 +18,11 @@ final class WatchSession: NSObject, ObservableObject {
     static let phoneStaleAfter: TimeInterval = 10 * 60
     /// Minimum time between two fetches made by the watch itself.
     private static let standaloneInterval: TimeInterval = 60
+    /// A shown reading older than this is worth a fetch even while the phone's state is
+    /// recent: the phone may have built it before the newest reading, or its update never arrived.
+    static let readingStaleAfter: TimeInterval = 6 * 60
+    /// Minimum time between those fetches, which find nothing new during a sensor gap.
+    private static let readingCheckInterval: TimeInterval = 3 * 60
     /// After a command sent without the phone, the watch fetches this many seconds
     /// after the send instead of waiting for its regular minute, until the change shows up.
     private static let directFollowUpDelays: [TimeInterval] = [10, 20, 40, 60]
@@ -55,6 +60,12 @@ final class WatchSession: NSObject, ObservableObject {
         Date().timeIntervalSince(lastPhoneBuiltAt) < Self.phoneStaleAfter
     }
 
+    /// True while the shown reading is young enough that Nightscout or Dexcom has nothing newer.
+    var isReadingCurrent: Bool {
+        guard let updatedAt = state?.snapshot?.updatedAt else { return false }
+        return Date().timeIntervalSince(updatedAt) < Self.readingStaleAfter
+    }
+
     /// Asks the phone for fresh state; the application context covers the case
     /// where the phone is out of reach.
     func requestState() {
@@ -65,21 +76,31 @@ final class WatchSession: NSObject, ObservableObject {
         }, errorHandler: nil)
     }
 
-    /// Fetches from Nightscout or Dexcom when the phone's data is stale and the phone does not answer
-    /// or sleeps in LoopFollow Hub mode.
+    /// Fetches from Nightscout or Dexcom when the shown reading or the phone's data is stale and
+    /// the phone does not answer or sleeps in LoopFollow Hub mode.
     func refreshIfNeeded() async {
-        guard !isPhoneDataFresh else { return }
+        guard !isPhoneDataFresh || !isReadingCurrent else { return }
         if credentials?.phoneSleeps != true, session.activationState == .activated, session.isReachable {
+            let asked = lastPhoneBuiltAt
             requestState()
             try? await Task.sleep(nanoseconds: 8_000_000_000)
-            guard !isPhoneDataFresh else { return }
+            // The phone answered: what it has is the best there is.
+            guard lastPhoneBuiltAt == asked, !isPhoneDataFresh || !isReadingCurrent else { return }
         }
         guard let credentials, credentials.hasDataSource else {
-            LogManager.shared.log(category: .general, message: "Phone data is stale, but the watch has no data source credentials yet")
+            LogManager.shared.log(category: .general, message: "Data is stale, but the watch has no data source credentials yet")
             return
         }
-        guard Date().timeIntervalSince(lastStandaloneAttempt) >= Self.standaloneInterval else { return }
-        guard let fetched = await fetchStandalone(credentials), !isPhoneDataFresh else { return }
+        let interval = isPhoneDataFresh ? Self.readingCheckInterval : Self.standaloneInterval
+        guard Date().timeIntervalSince(lastStandaloneAttempt) >= interval else { return }
+        guard var fetched = await fetchStandalone(credentials) else { return }
+        if isPhoneDataFresh {
+            // The phone's state has more than the watch's own fetch, so only a newer
+            // reading replaces it, and the phone's alarm stays shown.
+            let shown = state?.snapshot?.updatedAt ?? .distantPast
+            guard let newest = fetched.snapshot?.updatedAt, newest > shown else { return }
+            fetched.alarm = state?.alarm
+        }
         store(fetched)
     }
 
