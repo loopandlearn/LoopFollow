@@ -99,8 +99,27 @@ extension MainViewController {
 
         Observable.shared.previousAlertLastLoopTime.value = Observable.shared.alertLastLoopTime.value
 
+        Observable.shared.trioIdleCycle.value = lastDeviceStatus.flatMap {
+            LastLoopTime.trioIdleCycle(deviceStatus: $0, formatter: formatter)
+        }
+        Observable.shared.trioEnactedTime.value = lastDeviceStatus.flatMap {
+            LastLoopTime.trioEnactedTime(deviceStatus: $0, formatter: formatter)
+        }
+        if let request = lastDeviceStatus.flatMap({ LastLoopTime.trioTempRequest(deviceStatus: $0, formatter: formatter) }),
+           request > (Observable.shared.trioTempRequest.value ?? 0)
+        {
+            Observable.shared.trioTempRequest.value = request
+        }
         if let lastDeviceStatus,
-           let loopTime = LastLoopTime.resolve(deviceStatus: lastDeviceStatus, formatter: formatter),
+           let loopTime = [
+               LastLoopTime.resolve(deviceStatus: lastDeviceStatus, formatter: formatter),
+               LastLoopTime.trioCycleDuringTemp(
+                   Observable.shared.trioIdleCycle.value,
+                   runningTemp: Observable.shared.trioRunningTemp.value,
+                   enacted: Observable.shared.trioEnactedTime.value,
+                   request: Observable.shared.trioTempRequest.value
+               ),
+           ].compactMap({ $0 }).max(),
            loopTime > (Observable.shared.alertLastLoopTime.value ?? 0)
         {
             Observable.shared.alertLastLoopTime.value = loopTime

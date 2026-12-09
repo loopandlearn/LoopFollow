@@ -12,8 +12,8 @@ struct TherapyProfile: Identifiable, Equatable {
     let name: String
     let units: HKUnit
     let values: TherapyProfileValues
-    /// Fingerprint of the store entry as uploaded. Commands that act on an existing profile send it so the
-    /// phone only acts when its profile still has these values.
+    /// Fingerprint of the store entry: the uploader's when it sends one, else computed from the values. Commands that
+    /// act on an existing profile send it so the phone only acts when its profile still has these values.
     let fingerprint: String
     /// False when the correction range is missing or its lows and highs do not line up, so the values can not be
     /// edited faithfully.
@@ -33,7 +33,7 @@ struct TherapyProfile: Identifiable, Equatable {
     }
 
     /// `documentUnits` applies when the store entry has no `units` of its own.
-    init(name: String, store: NSProfile.Store, documentUnits: String = TherapyProfileValues.mgdl) {
+    init(name: String, store: NSProfile.Store, documentUnits: String = TherapyProfileValues.mgdl, uploadedFingerprint: String? = nil) {
         func items(_ entries: [(Double, Double)]) -> [ProfileScheduleItem] {
             entries.map { ProfileScheduleItem(seconds: Int($0.0), value: $0.1) }
         }
@@ -54,7 +54,7 @@ struct TherapyProfile: Identifiable, Equatable {
             target: zip(targetLow, targetHigh).map { ProfileRangeItem(seconds: $0.seconds, low: $0.value, high: $1.value) }
         )
         isWellFormed = !targetLow.isEmpty && targetLow.count == targetHigh.count && zip(targetLow, targetHigh).allSatisfy { $0.seconds == $1.seconds }
-        fingerprint = TherapyProfileValues.fingerprint(basal: basal, carbRatio: carbRatio, sensitivity: sensitivity, targetLow: targetLow, targetHigh: targetHigh)
+        fingerprint = uploadedFingerprint ?? TherapyProfileValues.fingerprint(basal: basal, carbRatio: carbRatio, sensitivity: sensitivity, targetLow: targetLow, targetHigh: targetHigh)
     }
 
     /// Scheduled basal over a full day, in units.
@@ -73,7 +73,7 @@ struct TherapyProfile: Identifiable, Equatable {
     /// Trio's commands also accept.
     static func profiles(from profile: NSProfile) -> [TherapyProfile] {
         profile.store
-            .map { TherapyProfile(name: isDefaultName($0.key) ? defaultName : $0.key, store: $0.value, documentUnits: profile.units) }
+            .map { TherapyProfile(name: isDefaultName($0.key) ? defaultName : $0.key, store: $0.value, documentUnits: profile.units, uploadedFingerprint: profile.profileFingerprints?[$0.key]) }
             .sorted { lhs, rhs in
                 if lhs.isDefault != rhs.isDefault { return lhs.isDefault }
                 return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
