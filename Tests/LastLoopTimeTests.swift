@@ -257,10 +257,63 @@ struct LastLoopTimeTests {
     func trioIdleCycleDuringTemp() {
         let temp = seconds("2026-12-03T10:00:00.000Z") ... seconds("2026-12-03T10:30:00.000Z")
         let during = seconds("2026-12-03T10:20:00.000Z")
-        #expect(LastLoopTime.trioCycleDuringTemp(during, runningTemp: temp) == during)
-        #expect(LastLoopTime.trioCycleDuringTemp(seconds("2026-12-03T10:30:00.000Z"), runningTemp: temp) == nil)
-        #expect(LastLoopTime.trioCycleDuringTemp(seconds("2026-12-03T09:59:00.000Z"), runningTemp: temp) == nil)
-        #expect(LastLoopTime.trioCycleDuringTemp(during, runningTemp: nil) == nil)
-        #expect(LastLoopTime.trioCycleDuringTemp(nil, runningTemp: temp) == nil)
+        let enacted = seconds("2026-12-03T10:00:04.000Z")
+        func cycle(_ idle: TimeInterval?, _ span: ClosedRange<TimeInterval>?) -> TimeInterval? {
+            LastLoopTime.trioCycleDuringTemp(idle, runningTemp: span, enacted: enacted, request: nil)
+        }
+        #expect(cycle(during, temp) == during)
+        #expect(cycle(seconds("2026-12-03T10:30:00.000Z"), temp) == nil)
+        #expect(cycle(seconds("2026-12-03T09:59:00.000Z"), temp) == nil)
+        #expect(cycle(during, nil) == nil)
+        #expect(cycle(nil, temp) == nil)
+    }
+
+    @Test("A Trio determination that asks for a temp basal gives its time")
+    func trioTempRequest() {
+        func status(_ suggested: [String: Any], device: String = "Trio") -> [String: AnyObject] {
+            ["device": device, "openaps": ["suggested": suggested]] as [String: Any] as [String: AnyObject]
+        }
+        #expect(LastLoopTime.trioTempRequest(deviceStatus: status(["deliverAt": suggestedAt, "timestamp": uploadedAt, "duration": 30]), formatter: formatter) == seconds(suggestedAt))
+        #expect(LastLoopTime.trioTempRequest(deviceStatus: status(["timestamp": suggestedAt, "duration": 30]), formatter: formatter) == seconds(suggestedAt))
+        #expect(LastLoopTime.trioTempRequest(deviceStatus: status(["deliverAt": suggestedAt, "duration": 0]), formatter: formatter) == nil)
+        #expect(LastLoopTime.trioTempRequest(deviceStatus: status(["deliverAt": suggestedAt, "duration": 30], device: "openaps://iPhone"), formatter: formatter) == nil)
+    }
+
+    @Test("Trio's enacted time, unless the pump missed the enact")
+    func trioEnactedTimeOfStatus() {
+        #expect(LastLoopTime.trioEnactedTime(deviceStatus: idleStatus(), formatter: formatter) == seconds(enactedAt))
+        #expect(LastLoopTime.trioEnactedTime(deviceStatus: idleStatus(received: false), formatter: formatter) == nil)
+        #expect(LastLoopTime.trioEnactedTime(deviceStatus: trioStatus(), formatter: formatter) == nil)
+    }
+
+    @Test("Trio set the temp when it enacted since its start or the temp followed a request")
+    func trioSetTemp() {
+        let start = seconds("2026-12-03T10:00:00.000Z")
+        #expect(LastLoopTime.trioSetTemp(start: start, enacted: start, request: nil))
+        #expect(!LastLoopTime.trioSetTemp(start: start, enacted: start - 1, request: nil))
+        #expect(LastLoopTime.trioSetTemp(start: start, enacted: start - 600, request: start - 2))
+        #expect(LastLoopTime.trioSetTemp(start: start, enacted: nil, request: start - 15))
+        #expect(!LastLoopTime.trioSetTemp(start: start, enacted: nil, request: start - 16))
+        #expect(!LastLoopTime.trioSetTemp(start: start, enacted: nil, request: start + 1))
+        #expect(!LastLoopTime.trioSetTemp(start: start, enacted: nil, request: nil))
+    }
+
+    @Test("Idle cycles during a temp basal set by hand do not count")
+    func trioIdleCycleDuringManualTemp() {
+        let temp = seconds("2026-12-03T10:00:00.000Z") ... seconds("2026-12-03T11:00:00.000Z")
+        let during = seconds("2026-12-03T10:20:00.000Z")
+        let enactedBefore = seconds("2026-12-03T09:55:03.000Z")
+        #expect(LastLoopTime.trioCycleDuringTemp(during, runningTemp: temp, enacted: enactedBefore, request: nil) == nil)
+        #expect(LastLoopTime.trioCycleDuringTemp(during, runningTemp: temp, enacted: enactedBefore, request: enactedBefore) == nil)
+    }
+
+    @Test("Idle cycles count after a temp that followed a request whose enact never reached Nightscout")
+    func trioIdleCycleAfterUnseenEnact() {
+        let start = seconds("2026-12-03T10:00:00.000Z")
+        let temp = start ... start + 3600
+        for minutes in stride(from: 5.0, through: 30, by: 5) {
+            let idle = start + minutes * 60
+            #expect(LastLoopTime.trioCycleDuringTemp(idle, runningTemp: temp, enacted: start - 600, request: start - 1) == idle)
+        }
     }
 }
