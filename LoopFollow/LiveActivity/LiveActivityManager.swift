@@ -514,6 +514,13 @@ final class LiveActivityManager {
         current == nil ? nil : pushToken
     }
 
+    /// Whether an activity is running (active or stale), bound or not.
+    var hasRunningActivity: Bool {
+        Activity<GlucoseLiveActivityAttributes>.activities.contains {
+            ($0.activityState == .active || $0.activityState == .stale) && !endedOrphanIDs.contains($0.id)
+        }
+    }
+
     private var stateObserverTask: Task<Void, Never>?
     private var updateTask: Task<Void, Never>?
     private var seq: Int = 0
