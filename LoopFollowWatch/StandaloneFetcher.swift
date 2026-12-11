@@ -36,7 +36,7 @@ enum StandaloneFetcher {
     private static func fetchNightscout(credentials: WatchCredentials, base: WatchState?, now: Date) async throws -> WatchState {
         let since = now.addingTimeInterval(-history)
         async let entries = get(credentials, "/api/v1/entries.json", [
-            "find[date][$gte]": String(Int(since.timeIntervalSince1970 * 1000)),
+            "find[date][$gte]": String(Int64(since.timeIntervalSince1970 * 1000)),
             "find[type][$ne]": "cal",
             "count": "400",
         ])
