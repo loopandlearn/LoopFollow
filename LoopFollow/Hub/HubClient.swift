@@ -892,15 +892,19 @@ final class HubClient {
         return settings
     }
 
-    /// Sends the current activity's push token (empty when there is none), the
-    /// push-to-start token and the renewal deadline.
+    /// Sends the current activity's push token (empty when no activity runs, left out
+    /// while a running activity's token is unknown, so the hub keeps the one it holds),
+    /// the push-to-start token and the renewal deadline.
     func reportLiveActivity() async throws {
         #if !targetEnvironment(macCatalyst)
             guard isConnected else { return }
             let (activityToken, renewBy) = await MainActor.run {
-                (LiveActivityManager.shared.currentPushToken ?? "", Storage.shared.laRenewBy.value)
+                let manager = LiveActivityManager.shared
+                let token = manager.currentPushToken ?? (manager.hasRunningActivity ? nil : "")
+                return (token, Storage.shared.laRenewBy.value)
             }
-            var body: [String: Any] = ["activityToken": activityToken]
+            var body: [String: Any] = [:]
+            if let activityToken { body["activityToken"] = activityToken }
             let pushToStart = Storage.shared.laPushToStartToken.value
             if !pushToStart.isEmpty { body["pushToStartToken"] = pushToStart }
             if renewBy > 0 { body["renewBy"] = renewBy }
