@@ -1,7 +1,7 @@
 // LoopFollow
 // InfoData.swift
 
-import Foundation
+import SwiftUI
 
 class InfoData: Identifiable {
     let id: Int
@@ -10,6 +10,9 @@ class InfoData: Identifiable {
     /// Raw numeric value behind `value`, when the row carries a single number.
     /// Used for threshold-based coloring; `nil` for text or combined values.
     var numericValue: Double?
+    /// An SF Symbol shown before `value`, in `symbolColor`.
+    var symbol: String?
+    var symbolColor: Color?
 
     init(id: Int, name: String, value: String = "", numericValue: Double? = nil) {
         self.id = id

@@ -24,6 +24,8 @@ struct InfoTableView: View {
         let name: String
         let value: String
         let valueColor: Color?
+        var symbol: String? = nil
+        var symbolColor: Color? = nil
     }
 
     private static let timeZoneRowID = -1
@@ -41,7 +43,8 @@ struct InfoTableView: View {
                 let retroRow = InfoType(rawValue: item.id).flatMap { snapshot.rows[$0] }
                 rows.append(Row(id: item.id, name: item.name, value: retroRow?.value ?? "", valueColor: color(for: item.id, numericValue: retroRow?.numericValue)))
             } else {
-                rows.append(Row(id: item.id, name: item.name, value: item.value, valueColor: color(for: item.id, numericValue: item.numericValue)))
+                rows.append(Row(id: item.id, name: item.name, value: item.value, valueColor: color(for: item.id, numericValue: item.numericValue),
+                                symbol: item.symbol, symbolColor: item.symbolColor))
             }
         }
         return rows
@@ -128,6 +131,18 @@ struct InfoTableView: View {
             .coloring.color(for: numericValue, direction: config.direction)
     }
 
+    private func valueView(_ row: Row, _ displayValue: String) -> some View {
+        HStack(spacing: 3) {
+            if let symbol = row.symbol {
+                Image(systemName: symbol)
+                    .imageScale(.small)
+                    .foregroundStyle(row.symbolColor ?? .primary)
+            }
+            Text(displayValue)
+                .foregroundStyle(row.valueColor ?? .primary)
+        }
+    }
+
     private func rowView(_ row: Row, showsSeparator: Bool) -> some View {
         // Show a placeholder for any field that has no value yet,
         // so the row reads as "no data" rather than appearing empty.
@@ -138,15 +153,23 @@ struct InfoTableView: View {
             HStack {
                 Text(row.name)
                 Spacer()
-                Text(displayValue)
-                    .foregroundStyle(row.valueColor ?? .primary)
+                valueView(row, displayValue)
+            }
+
+            // A row with an icon tries the single line without it next
+            if row.symbol != nil {
+                HStack {
+                    Text(row.name)
+                    Spacer()
+                    Text(displayValue)
+                        .foregroundStyle(row.valueColor ?? .primary)
+                }
             }
 
             // Fallback when the single line won't fit: label over value
             VStack(alignment: .leading, spacing: 0) {
                 Text(row.name)
-                Text(displayValue)
-                    .foregroundStyle(row.valueColor ?? .primary)
+                valueView(row, displayValue)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }

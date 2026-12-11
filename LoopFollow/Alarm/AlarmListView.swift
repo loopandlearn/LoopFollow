@@ -19,6 +19,10 @@ private enum SheetInfo: Identifiable {
 
 struct AlarmListView: View {
     @ObservedObject private var store = Storage.shared.alarms
+    @ObservedObject private var cfgStore = Storage.shared.alarmConfiguration
+    @ObservedObject private var modeMonitor = AlarmModeMonitor.shared
+    @ObservedObject private var hubInfo = HubClient.shared.hubInfo
+    @ObservedObject private var backgroundRefreshType = Storage.shared.backgroundRefreshType
     @State private var sheetInfo: SheetInfo?
     @State private var deleteAfterDismiss: UUID?
     @State private var selectedAlarm: Alarm?
@@ -73,6 +77,17 @@ struct AlarmListView: View {
 
     var body: some View {
         List {
+            if AlarmModeMonitor.hubLacksModes(cfgStore.value) {
+                Section {
+                    Label {
+                        Text(AlarmModeMonitor.hubLacksModesWarning)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+
             // --- SNOOZED ALARMS SECTION ---
             if !snoozedAlarms.isEmpty {
                 Section(header: Text("Snoozed")) {
@@ -161,6 +176,17 @@ struct AlarmListView: View {
                         }
                         .foregroundColor(.secondary)
                     }
+
+                    if let mode = AlarmModeEditing.waitingMode(of: alarm, config: cfgStore.value, focusModeID: modeMonitor.focusModeID) {
+                        HStack(spacing: 4) {
+                            Image(systemName: mode.filledIcon)
+                                .font(.caption2)
+                                .foregroundStyle(mode.tint)
+                            Text("Waiting: not active in \(mode.name)")
+                                .font(.caption)
+                        }
+                        .foregroundColor(.secondary)
+                    }
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
@@ -193,7 +219,9 @@ struct AlarmListView: View {
         switch info {
         case .picker:
             AddAlarmSheet { type in
-                let new = Alarm(type: type)
+                var new = Alarm(type: type)
+                let config = cfgStore.value
+                if config.usesFocus { new.fillModeLevelsIfMissing(hasNight: config.hasNight) }
                 store.value.append(new)
                 // First alarm the user adds is the moment notifications become
                 // useful — request authorization here rather than at app launch.
@@ -206,7 +234,13 @@ struct AlarmListView: View {
                 AlarmEditor(
                     alarm: $store.value[idx],
                     isNew: isNew,
-                    onDone: { sheetInfo = nil },
+                    onDone: {
+                        let config = cfgStore.value
+                        if config.usesFocus, let index = store.value.firstIndex(where: { $0.id == id }) {
+                            store.value[index].fillModeLevelsIfMissing(hasNight: config.hasNight)
+                        }
+                        sheetInfo = nil
+                    },
                     onCancel: {
                         if isNew { deleteAfterDismiss = id }
                         sheetInfo = nil

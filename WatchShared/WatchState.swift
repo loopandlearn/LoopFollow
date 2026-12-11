@@ -43,6 +43,8 @@ struct WatchState: Codable, Equatable {
     var snoozeAllUntil: Date? = nil
     /// Present when remote commands from the watch are enabled on the phone.
     var remote: WatchRemoteConfig?
+    /// The phone's alarm mode while its alarms follow a Focus; nil in Day & Night and from a phone that doesn't send it.
+    var alarmMode: AlarmModeBadge? = nil
 
     func encoded() -> Data? {
         try? JSONEncoder().encode(self)

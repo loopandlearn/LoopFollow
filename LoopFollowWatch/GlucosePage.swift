@@ -58,9 +58,17 @@ struct GlucosePage: View {
                             .alignmentGuide(.trailing) { $0[.leading] - 4 }
                     }
                     .padding(.horizontal, 34)
-                Text(WatchFormat.delta(snapshot.delta, unit: snapshot.unit))
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    if let mode = state.alarmMode {
+                        Image(systemName: mode.symbol)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(mode.tint)
+                            .accessibilityLabel("Alarm mode \(mode.name)")
+                    }
+                    Text(WatchFormat.delta(snapshot.delta, unit: snapshot.unit))
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity)
             .layoutPriority(1)

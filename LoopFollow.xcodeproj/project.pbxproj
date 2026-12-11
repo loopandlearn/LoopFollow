@@ -18,6 +18,7 @@
 		FC5A5C3D2497B229009C550E /* Config.xcconfig in Resources */ = {isa = PBXBuildFile; fileRef = FC5A5C3C2497B229009C550E /* Config.xcconfig */; };
 		FCFEEC9E2486E68E00402A7F /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FCFEEC9D2486E68E00402A7F /* WebKit.framework */; };
 		5D69EE5A57B7707A4CC26B71 /* LoopFollowNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 596074433E79A175BE10D73D /* LoopFollowNotificationService.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		F40A549AE9AF9E2CAAB5A36F /* LoopFollowIntents.appex in Embed ExtensionKit Extensions */ = {isa = PBXBuildFile; fileRef = 8F404C8305D81CAE92438BF8 /* LoopFollowIntents.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DD57A7C02F70000000000001 /* LoopFollowWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = DD57A7C02F70000000000002 /* LoopFollowWatch.app */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DD57A7C02F70000000000003 /* LoopFollowWatchWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DD57A7C02F70000000000004 /* LoopFollowWatchWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DD57A7C02F70000000000103 /* ShareClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD57A7C02F70000000000102 /* ShareClient.swift */; };
@@ -44,6 +45,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = EEEA50EDC79B8FCDBBED8FB6;
 			remoteInfo = LoopFollowNotificationService;
+		};
+		D7CE63E9CAEB2E208AB17E86 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FC97880C2485969B00A7906C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 87B5692D0BD0F48C18505283;
+			remoteInfo = LoopFollowIntents;
 		};
 		DD57A7C02F70000000000005 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -96,6 +104,17 @@
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B7E1C2A42F7A000000000001 /* Embed ExtensionKit Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(EXTENSIONS_FOLDER_PATH)";
+			dstSubfolderSpec = 16;
+			files = (
+				F40A549AE9AF9E2CAAB5A36F /* LoopFollowIntents.appex in Embed ExtensionKit Extensions */,
+			);
+			name = "Embed ExtensionKit Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -117,6 +136,7 @@
 		FCE537C2249AAB2600F80BF8 /* NotificationCenter.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = NotificationCenter.framework; path = System/Library/Frameworks/NotificationCenter.framework; sourceTree = SDKROOT; };
 		FCFEEC9D2486E68E00402A7F /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		596074433E79A175BE10D73D /* LoopFollowNotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LoopFollowNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		8F404C8305D81CAE92438BF8 /* LoopFollowIntents.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LoopFollowIntents.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		DD57A7C02F70000000000002 /* LoopFollowWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LoopFollowWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DD57A7C02F70000000000004 /* LoopFollowWatchWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LoopFollowWatchWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		DD57A7C02F70000000000102 /* ShareClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ShareClient.swift; path = Pods/ShareClient/ShareClient/ShareClient.swift; sourceTree = SOURCE_ROOT; };
@@ -137,6 +157,14 @@
 				LoopFollowNotificationService.entitlements,
 			);
 			target = EEEA50EDC79B8FCDBBED8FB6 /* LoopFollowNotificationService */;
+		};
+		D88BEF8BFC71EEA2815AB13A /* Exceptions for "LoopFollowIntents" folder in "LoopFollowIntents" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				LoopFollowIntents.entitlements,
+			);
+			target = 87B5692D0BD0F48C18505283 /* LoopFollowIntents */;
 		};
 		DD57A7C02F7000000000000B /* Exceptions for "LoopFollowWatch" folder in "LoopFollowWatch" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
@@ -228,6 +256,18 @@
 			path = LoopFollowNotificationService;
 			sourceTree = "<group>";
 		};
+		DC53238054212A8B34EC75E2 /* LoopFollowIntents */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				D88BEF8BFC71EEA2815AB13A /* Exceptions for "LoopFollowIntents" folder in "LoopFollowIntents" target */,
+			);
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = LoopFollowIntents;
+			sourceTree = "<group>";
+		};
 		63C6AEAB74B2AAFE8858AD73 /* HubShared */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -269,6 +309,17 @@
 			path = RemoteShared;
 			sourceTree = "<group>";
 		};
+		F0C05A4ED0000000000000A1 /* FocusShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = FocusShared;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -299,6 +350,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		2C03EEFB64198A86B554FA76 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7CA040E2143D44AA4EAD3597 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -365,12 +423,14 @@
 				DDCC3AD72DDE1790006F1C10 /* Tests */,
 				37A4BDDE2F5B6B4A00EEB289 /* LoopFollowLAExtension */,
 				AA1DB0AA90993486408F9C96 /* LoopFollowNotificationService */,
+				DC53238054212A8B34EC75E2 /* LoopFollowIntents */,
 				FC9788152485969B00A7906C /* Products */,
 				8E32230C453C93FDCE59C2B9 /* Pods */,
 				6A5880E0B811AF443B05AB02 /* Frameworks */,
 				9555FE45F7FAEFA6142D04CA /* LoopFollow */,
 				BC0FBFD3754955D028EF6631 /* Shared */,
 				63C6AEAB74B2AAFE8858AD73 /* HubShared */,
+				F0C05A4ED0000000000000A1 /* FocusShared */,
 				DD57A7C02F7000000000000F /* LoopFollowWatch */,
 				DD57A7C02F70000000000010 /* LoopFollowWatchWidgets */,
 				DD57A7C02F70000000000011 /* WatchShared */,
@@ -385,6 +445,7 @@
 				DDCC3AD62DDE1790006F1C10 /* Tests.xctest */,
 				37A4BDD92F5B6B4A00EEB289 /* LoopFollowLAExtensionExtension.appex */,
 				596074433E79A175BE10D73D /* LoopFollowNotificationService.appex */,
+				8F404C8305D81CAE92438BF8 /* LoopFollowIntents.appex */,
 				DD57A7C02F70000000000002 /* LoopFollowWatch.app */,
 				DD57A7C02F70000000000004 /* LoopFollowWatchWidgets.appex */,
 			);
@@ -448,6 +509,7 @@
 				04DA71CCA0280FA5FA2DF7A6 /* [CP] Embed Pods Frameworks */,
 				DDB0AF532BB1AA0900AFA48B /* Capture Build Details */,
 				37A4BDED2F5B6B4C00EEB289 /* Embed Foundation Extensions */,
+				B7E1C2A42F7A000000000001 /* Embed ExtensionKit Extensions */,
 				DD57A7C02F70000000000009 /* Embed Watch Content */,
 			);
 			buildRules = (
@@ -455,9 +517,11 @@
 			dependencies = (
 				37A4BDE72F5B6B4C00EEB289 /* PBXTargetDependency */,
 				543F5550B040328239BAB8F8 /* PBXTargetDependency */,
+				401722142DD42EE06ECEB9BD /* PBXTargetDependency */,
 				DD57A7C02F7000000000001B /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
+				F0C05A4ED0000000000000A1 /* FocusShared */,
 				9555FE45F7FAEFA6142D04CA /* LoopFollow */,
 				BC0FBFD3754955D028EF6631 /* Shared */,
 				63C6AEAB74B2AAFE8858AD73 /* HubShared */,
@@ -493,6 +557,27 @@
 			productName = LoopFollowNotificationService;
 			productReference = 596074433E79A175BE10D73D /* LoopFollowNotificationService.appex */;
 			productType = "com.apple.product-type.app-extension";
+		};
+		87B5692D0BD0F48C18505283 /* LoopFollowIntents */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F40A28CEF0CEA564FEBDF9FB /* Build configuration list for PBXNativeTarget "LoopFollowIntents" */;
+			buildPhases = (
+				CC740710698879F59B7657F1 /* Sources */,
+				7CA040E2143D44AA4EAD3597 /* Frameworks */,
+				3D39690A555913B50AD03F23 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				F0C05A4ED0000000000000A1 /* FocusShared */,
+				DC53238054212A8B34EC75E2 /* LoopFollowIntents */,
+			);
+			name = LoopFollowIntents;
+			productName = LoopFollowIntents;
+			productReference = 8F404C8305D81CAE92438BF8 /* LoopFollowIntents.appex */;
+			productType = "com.apple.product-type.extensionkit-extension";
 		};
 		DD57A7C02F70000000000006 /* LoopFollowWatch */ = {
 			isa = PBXNativeTarget;
@@ -592,6 +677,7 @@
 				DDCC3AD52DDE1790006F1C10 /* Tests */,
 				37A4BDD82F5B6B4A00EEB289 /* LoopFollowLAExtensionExtension */,
 				EEEA50EDC79B8FCDBBED8FB6 /* LoopFollowNotificationService */,
+				87B5692D0BD0F48C18505283 /* LoopFollowIntents */,
 				DD57A7C02F70000000000006 /* LoopFollowWatch */,
 				DD57A7C02F70000000000008 /* LoopFollowWatchWidgets */,
 			);
@@ -625,6 +711,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		EC4E6C033A4E09C500F4D170 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3D39690A555913B50AD03F23 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -759,6 +852,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CC740710698879F59B7657F1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		DD57A7C02F70000000000015 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -793,6 +893,12 @@
 			platformFilter = ios;
 			target = EEEA50EDC79B8FCDBBED8FB6 /* LoopFollowNotificationService */;
 			targetProxy = DAB89B42788ADE45065F521D /* PBXContainerItemProxy */;
+		};
+		401722142DD42EE06ECEB9BD /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = 87B5692D0BD0F48C18505283 /* LoopFollowIntents */;
+			targetProxy = D7CE63E9CAEB2E208AB17E86 /* PBXContainerItemProxy */;
 		};
 		DD57A7C02F7000000000001B /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -1180,6 +1286,44 @@
 			};
 			name = Debug;
 		};
+		5B8C5AB7D73F9B0E7CAD272E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CODE_SIGN_ENTITLEMENTS = LoopFollowIntents/LoopFollowIntents.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "$(LF_DEVELOPMENT_TEAM)";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LoopFollowIntents/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = "$(MARKETING_VERSION)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.$(unique_id).LoopFollow$(app_suffix).LoopFollowIntents";
+				PRODUCT_MODULE_NAME = LoopFollowIntents;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		7CD558935EC15EB016317671 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1203,6 +1347,43 @@
 				MARKETING_VERSION = "$(MARKETING_VERSION)";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.$(unique_id).LoopFollow$(app_suffix).LoopFollowNotificationService";
 				PRODUCT_MODULE_NAME = LoopFollowNotificationService;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		ABA4DC4596E086A863A40B70 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CODE_SIGN_ENTITLEMENTS = LoopFollowIntents/LoopFollowIntents.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "$(LF_DEVELOPMENT_TEAM)";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LoopFollowIntents/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = "$(MARKETING_VERSION)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.$(unique_id).LoopFollow$(app_suffix).LoopFollowIntents";
+				PRODUCT_MODULE_NAME = LoopFollowIntents;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -1369,6 +1550,15 @@
 			buildConfigurations = (
 				A3D75A5E85326D3CE53B355B /* Debug */,
 				7CD558935EC15EB016317671 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F40A28CEF0CEA564FEBDF9FB /* Build configuration list for PBXNativeTarget "LoopFollowIntents" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5B8C5AB7D73F9B0E7CAD272E /* Debug */,
+				ABA4DC4596E086A863A40B70 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

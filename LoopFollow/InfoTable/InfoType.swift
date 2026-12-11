@@ -4,7 +4,7 @@
 import Foundation
 
 enum InfoType: Int, CaseIterable, Codable {
-    case iob, cob, basal, override, battery, pump, pumpBattery, sage, cage, recBolus, minMax, carbsToday, autosens, profile, target, isf, carbRatio, updated, tdd, iage, dbSize, smoothedBG, insulinActivity
+    case iob, cob, basal, override, battery, pump, pumpBattery, sage, cage, recBolus, minMax, carbsToday, autosens, profile, target, isf, carbRatio, updated, tdd, iage, dbSize, smoothedBG, insulinActivity, alarmMode
 
     var name: String {
         switch self {
@@ -31,6 +31,7 @@ enum InfoType: Int, CaseIterable, Codable {
         case .dbSize: return "DB Size"
         case .smoothedBG: return "Smoothed BG"
         case .insulinActivity: return "Ins. Activity"
+        case .alarmMode: return "Alarm Mode"
         }
     }
 
