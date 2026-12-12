@@ -18,6 +18,7 @@ struct SnoozerView: View {
     @ObservedObject var snoozerEmoji = Storage.shared.snoozerEmoji
 
     @ObservedObject private var cfgStore = Storage.shared.alarmConfiguration
+    @ObservedObject private var modeMonitor = AlarmModeMonitor.shared
 
     // Snoozer Bar state
     @State private var showSnoozerBar: Bool = false
@@ -393,9 +394,7 @@ struct SnoozerView: View {
                                 .clipShape(Capsule())
                         }.buttonStyle(.plain)
 
-                        Image(systemName: phaseIconName())
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.9))
+                        phaseIndicator
                     }
                     .padding(.bottom, 2)
                 } else {
@@ -438,9 +437,7 @@ struct SnoozerView: View {
 
                         Spacer()
 
-                        Image(systemName: phaseIconName())
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.9))
+                        phaseIndicator
                     }
 
                     HStack(spacing: 12) {
@@ -491,9 +488,7 @@ struct SnoozerView: View {
 
                     Spacer()
 
-                    Image(systemName: phaseIconName())
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.9))
+                    phaseIndicator
                 }
                 .padding(.bottom, compact ? 6 : 8)
             }
@@ -597,6 +592,27 @@ struct SnoozerView: View {
                 cfgStore.value.snoozeUntil = cal.date(from: comps) ?? newTimeOnly
             }
         )
+    }
+
+    /// The current alarm mode's icon and name while alarms follow a Focus; otherwise
+    /// a sun or moon for the day or night period.
+    @ViewBuilder private var phaseIndicator: some View {
+        let config = cfgStore.value
+        if config.usesFocus, let mode = config.mode(withID: config.resolvedModeID(modeMonitor.focusModeID)) {
+            HStack(spacing: 4) {
+                Image(systemName: mode.filledIcon)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(mode.tint)
+                Text(mode.name)
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .foregroundColor(.white.opacity(0.9))
+        } else {
+            Image(systemName: phaseIconName())
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundColor(.white.opacity(0.9))
+        }
     }
 
     private func phaseIconName() -> String {

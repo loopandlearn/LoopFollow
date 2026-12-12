@@ -193,6 +193,7 @@ private struct LockScreenLiveActivityView: View {
     var body: some View {
         let s = state.snapshot
         let slotConfig = LAAppGroupSettings.slots()
+        let modeBadge = AlarmModeBadgeStore.current()
 
         VStack(spacing: 6) {
             HStack(spacing: 12) {
@@ -252,13 +253,21 @@ private struct LockScreenLiveActivityView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
             }
 
-            Text(LAAppGroupSettings.showDisplayName()
-                ? "\(LAAppGroupSettings.displayName()) — \(LAFormat.updated(s))"
-                : "Last Update: \(LAFormat.updated(s))")
-                .font(.system(size: 11, weight: .regular, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.65))
-                .frame(maxWidth: .infinity, alignment: .center)
+            HStack(spacing: 4) {
+                if let modeBadge {
+                    Image(systemName: modeBadge.symbol)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(modeBadge.tint)
+                        .accessibilityLabel("Alarm mode \(modeBadge.name)")
+                }
+                Text(LAAppGroupSettings.showDisplayName()
+                    ? "\(LAAppGroupSettings.displayName()) — \(LAFormat.updated(s))"
+                    : "Last Update: \(LAFormat.updated(s))")
+                    .font(.system(size: 11, weight: .regular, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.65))
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)

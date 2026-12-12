@@ -72,6 +72,7 @@ extension MainViewController {
                 self.logAlarmConfigurationIfNeeded()
             }
 
+            AlarmModeMonitor.shared.refresh()
             AlarmManager.shared.checkAlarms(data: finalAlarmData)
 
             TaskScheduler.shared.rescheduleTask(id: .alarmCheck, to: Date().addingTimeInterval(60))

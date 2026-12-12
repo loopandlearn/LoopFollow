@@ -4,6 +4,7 @@
 import Combine
 import Foundation
 import HealthKit
+import SwiftUI
 
 class InfoManager: ObservableObject {
     @Published var tableData: [InfoData]
@@ -16,6 +17,12 @@ class InfoManager: ObservableObject {
         tableData[type.rawValue].value = value
         tableData[type.rawValue].numericValue = numericValue
         objectWillChange.send()
+    }
+
+    func updateInfoData(type: InfoType, value: String, symbol: String?, symbolColor: Color?) {
+        tableData[type.rawValue].symbol = symbol
+        tableData[type.rawValue].symbolColor = symbolColor
+        updateInfoData(type: type, value: value)
     }
 
     func updateInfoData(type: InfoType, value: HKQuantity) {

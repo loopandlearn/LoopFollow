@@ -107,6 +107,9 @@ struct Alarm: Identifiable, Codable, Equatable {
     /// When is the alarm active
     var activeOption: ActiveOption = .always
 
+    /// The level in each alarm mode, by mode id; used while alarms follow a Focus.
+    var modeLevels: [String: AlarmModeLevel]?
+
     // MARK: - Codable (Custom implementation for backward compatibility)
 
     enum CodingKeys: String, CodingKey {
@@ -120,6 +123,7 @@ struct Alarm: Identifiable, Codable, Equatable {
         case missedBolusIgnoreUnderGrams, missedBolusIgnoreUnderBG
         case bolusCountThreshold, bolusWindowMinutes
         case sensorLifetimeDays
+        case modeLevels
     }
 
     init(from decoder: Decoder) throws {
@@ -154,6 +158,7 @@ struct Alarm: Identifiable, Codable, Equatable {
         bolusCountThreshold = try container.decodeIfPresent(Int.self, forKey: .bolusCountThreshold)
         bolusWindowMinutes = try container.decodeIfPresent(Int.self, forKey: .bolusWindowMinutes)
         sensorLifetimeDays = try container.decodeIfPresent(Int.self, forKey: .sensorLifetimeDays)
+        modeLevels = try? container.decodeIfPresent([String: AlarmModeLevel].self, forKey: .modeLevels)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -186,6 +191,7 @@ struct Alarm: Identifiable, Codable, Equatable {
         try container.encodeIfPresent(bolusCountThreshold, forKey: .bolusCountThreshold)
         try container.encodeIfPresent(bolusWindowMinutes, forKey: .bolusWindowMinutes)
         try container.encodeIfPresent(sensorLifetimeDays, forKey: .sensorLifetimeDays)
+        try container.encodeIfPresent(modeLevels, forKey: .modeLevels)
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -228,7 +234,10 @@ struct Alarm: Identifiable, Codable, Equatable {
 
     /// Function for when the alarm is triggered.
     /// If this alarm, all alarms is disabled or snoozed, then should not be called. This or all alarmd could be muted, then this function will just generate a notification.
-    func trigger(config: AlarmConfiguration, now: Date, titleOverride: String? = nil) {
+    /// While alarms follow a Focus, the level in the current mode decides sound and repeat.
+    func trigger(config: AlarmConfiguration, now: Date, titleOverride: String? = nil,
+                 focusModeID: String? = AlarmModeMonitor.focusModeID)
+    {
         LogManager.shared.log(category: .alarm, message: "Alarm triggered: \(titleOverride ?? type.rawValue)")
 
         var playSound = true
@@ -243,31 +252,40 @@ struct Alarm: Identifiable, Codable, Equatable {
             playSound = false
         }
 
-        // Mute this alarm day or night or always
-        let isNight = config.isNight(at: now)
-        let isDay = !isNight
-
-        switch playSoundOption {
-        case .always:
-            break
-        case .never:
-            playSound = false
-        case .day where !isDay:
-            playSound = false
-        case .night where !isNight:
-            playSound = false
-        default:
-            break
-        }
-
-        let shouldRepeat: Bool = {
-            switch repeatSoundOption {
-            case .always: return true
-            case .never: return false
-            case .day: return isDay
-            case .night: return isNight
+        let shouldRepeat: Bool
+        if config.usesFocus {
+            let level = level(inMode: config.resolvedModeID(focusModeID))
+            if !level.playsSound {
+                playSound = false
             }
-        }()
+            shouldRepeat = level == .repeat
+        } else {
+            // Mute this alarm day or night or always
+            let isNight = config.isNight(at: now)
+            let isDay = !isNight
+
+            switch playSoundOption {
+            case .always:
+                break
+            case .never:
+                playSound = false
+            case .day where !isDay:
+                playSound = false
+            case .night where !isNight:
+                playSound = false
+            default:
+                break
+            }
+
+            shouldRepeat = {
+                switch repeatSoundOption {
+                case .always: return true
+                case .never: return false
+                case .day: return isDay
+                case .night: return isNight
+                }
+            }()
+        }
 
         AlarmManager.shared.sendNotification(title: titleOverride ?? type.rawValue, body: notificationBody, actionTitle: snoozeDuration == 0 ? "Acknowledge" : "Snooze")
 

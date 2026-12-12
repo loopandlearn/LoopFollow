@@ -92,6 +92,8 @@ class AlarmManager {
             if alarms.isEmpty { return }
         }
 
+        applyFocusMode(alarms: alarms, now: now)
+
         let sorted = alarms.sorted(by: Alarm.byPriorityThenSpec)
         var skipType: AlarmType?
 
@@ -126,7 +128,9 @@ class AlarmManager {
             // If the alarm itself is snoozed skip it, and skip lower‑priority alarms of the same type.
             // We still want other types af alarm to go off, so we continue here without breaking
             if let until = alarm.snoozedUntil, until > now {
-                skipType = alarm.type
+                if AlarmModeEditing.snoozedAlarmHoldsBackItsType(alarm, config: config, focusModeID: AlarmModeMonitor.focusModeID) {
+                    skipType = alarm.type
+                }
                 continue
             }
 
@@ -161,6 +165,9 @@ class AlarmManager {
                 if titleOverride != Observable.shared.currentAlarmTitleOverride.value {
                     Observable.shared.currentAlarmTitleOverride.value = titleOverride
                     alarm.trigger(config: Storage.shared.alarmConfiguration.value, now: now, titleOverride: titleOverride)
+                    recordFocusLevel(of: alarm)
+                } else {
+                    applyFocusLevelChange(to: alarm, now: now)
                 }
                 break
             }
@@ -170,6 +177,7 @@ class AlarmManager {
             Observable.shared.currentAlarm.value = alarm.id
 
             alarm.trigger(config: Storage.shared.alarmConfiguration.value, now: now, titleOverride: titleOverride)
+            recordFocusLevel(of: alarm)
 
             // Store the latest bg time so we don't use it again
             if alarm.type.isBGBased,
@@ -195,6 +203,53 @@ class AlarmManager {
         if !hubDrives, isLatestReadingRecent, Storage.shared.persistentNotification.value, !alarmTriggered, let latestDate = data.bgReadings.last?.date, latestDate > Storage.shared.persistentNotificationLastBGTime.value {
             sendNotification(title: "Latest BG")
             Storage.shared.persistentNotificationLastBGTime.value = now
+        }
+    }
+
+    /// Records the level the alarm was triggered with while alarms follow a Focus.
+    /// A muted firing records the level too, so the end of a mute starts no sound.
+    private func recordFocusLevel(of alarm: Alarm) {
+        let config = Storage.shared.alarmConfiguration.value
+        Observable.shared.currentAlarmLevel.value = config.usesFocus
+            ? alarm.level(inMode: config.resolvedModeID(AlarmModeMonitor.focusModeID)) : nil
+    }
+
+    /// While alarms follow a Focus, the current alarm follows its level in the current
+    /// mode on every check, also while no new readings arrive.
+    private func applyFocusMode(alarms: [Alarm], now: Date) {
+        guard Storage.shared.alarmConfiguration.value.usesFocus,
+              let currentID = Observable.shared.currentAlarm.value,
+              let current = alarms.first(where: { $0.id == currentID })
+        else { return }
+        applyFocusLevelChange(to: current, now: now)
+    }
+
+    /// While alarms follow a Focus, the current alarm follows its level in the current
+    /// mode: off stops it (it waits and can fire again), silent to sound triggers it
+    /// again, sound to silent quiets it. A change between once and repeat applies from
+    /// the next firing.
+    private func applyFocusLevelChange(to alarm: Alarm, now: Date) {
+        let config = Storage.shared.alarmConfiguration.value
+        guard config.usesFocus else { return }
+        let level = alarm.level(inMode: config.resolvedModeID(AlarmModeMonitor.focusModeID))
+        let previous = Observable.shared.currentAlarmLevel.value
+        let action = AlarmModeSoundRule.action(firedWith: previous, now: level)
+        if action != .stop {
+            guard previous != level else { return }
+            Observable.shared.currentAlarmLevel.value = level
+        }
+        switch action {
+        case .stop:
+            LogManager.shared.log(category: .alarm, message: "Alarm \(alarm.type.rawValue) is off in the new mode")
+            stopAlarm()
+        case .sound:
+            LogManager.shared.log(category: .alarm, message: "Alarm \(alarm.type.rawValue) sounds in the new mode")
+            alarm.trigger(config: config, now: now, titleOverride: Observable.shared.currentAlarmTitleOverride.value)
+        case .quiet:
+            LogManager.shared.log(category: .alarm, message: "Alarm \(alarm.type.rawValue) is silent in the new mode")
+            AlarmSound.stop()
+        case .none:
+            break
         }
     }
 
@@ -227,6 +282,7 @@ class AlarmManager {
         AlarmSound.stop()
         Observable.shared.currentAlarm.value = nil
         Observable.shared.currentAlarmTitleOverride.value = nil
+        Observable.shared.currentAlarmLevel.value = nil
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
     }
 

@@ -5,6 +5,11 @@ import SwiftUI
 
 struct AlarmSettingsView: View {
     @ObservedObject private var cfgStore = Storage.shared.alarmConfiguration
+    @ObservedObject private var modeMonitor = AlarmModeMonitor.shared
+    @ObservedObject private var hubInfo = HubClient.shared.hubInfo
+    @ObservedObject private var backgroundRefreshType = Storage.shared.backgroundRefreshType
+    @State private var pendingSource: AlarmModeSource?
+    @State private var showingFocusSetup = false
 
     /// Helper to bind an optional Date? into a non‑optional Date for DatePicker
     private func optDateBinding(_ b: Binding<Date?>) -> Binding<Date> {
@@ -118,25 +123,12 @@ struct AlarmSettingsView: View {
                     }
                 }
 
-                Section(
-                    header: Text("Day / Night Schedule"),
-                    footer: Text("Pick when your day period begins and when your night period begins. " +
-                        "Any time from your Day-starts time up until your Night-starts time will count as day; " +
-                        "from Night-starts until the next Day-starts will count as night.")
-                ) {
-                    DatePicker(
-                        "Day starts",
-                        selection: dayBinding,
-                        displayedComponents: [.hourAndMinute]
-                    )
-                    .datePickerStyle(.compact)
+                alarmTimesSection
 
-                    DatePicker(
-                        "Night starts",
-                        selection: nightBinding,
-                        displayedComponents: [.hourAndMinute]
-                    )
-                    .datePickerStyle(.compact)
+                if cfgStore.value.usesFocus {
+                    focusSections
+                } else {
+                    dayNightSection
                 }
 
                 Section(header: Text("Alarm Settings"), footer: hubFooter) {
@@ -196,6 +188,153 @@ struct AlarmSettingsView: View {
         }
         .preferredColorScheme(Storage.shared.appearanceMode.value.colorScheme)
         .navigationBarTitle("Alarm Settings", displayMode: .inline)
+        .alert(
+            pendingSource == .focus ? "Follow a Focus?" : "Follow Day & Night?",
+            isPresented: Binding(get: { pendingSource != nil }, set: { if !$0 { pendingSource = nil } }),
+            presenting: pendingSource
+        ) { source in
+            Button(source == .focus ? "Use Focus" : "Use Day & Night") { switchSource(to: source) }
+            Button("Cancel", role: .cancel) { pendingSource = nil }
+        } message: { source in
+            Text(source == .focus
+                ? "Your day settings become the Default mode and your night settings the Night mode. Until a Focus selects Night, Default applies at all hours, also at night. Then add LoopFollow's filter to your Sleep Focus and choose Night."
+                : "Alarms will follow the day and night times again: your Default settings by day and your Night settings by night. Alarms that are off in both Default and Night become active at all hours. Other modes are kept but not used.")
+        }
+        .sheet(isPresented: $showingFocusSetup) { FocusSetupSheet() }
+        .onAppear { modeMonitor.refresh() }
+    }
+
+    private var sourceBinding: Binding<AlarmModeSource> {
+        Binding(
+            get: { cfgStore.value.usesFocus ? .focus : .clock },
+            set: { source in
+                let current: AlarmModeSource = cfgStore.value.usesFocus ? .focus : .clock
+                guard source != current else { return }
+                if source == .focus, AlarmModeMonitor.focusUnavailableReason != nil { return }
+                pendingSource = source
+            }
+        )
+    }
+
+    private func switchSource(to source: AlarmModeSource) {
+        pendingSource = nil
+        var config = cfgStore.value
+        if source == .focus {
+            var alarms = Storage.shared.alarms.value
+            AlarmModeEditing.switchToFocus(config: &config, alarms: &alarms)
+            Storage.shared.alarms.value = alarms
+        } else {
+            var alarms = Storage.shared.alarms.value
+            AlarmModeEditing.switchToClock(config: &config, alarms: &alarms)
+            Storage.shared.alarms.value = alarms
+        }
+        cfgStore.value = config
+        LogManager.shared.log(category: .alarm, message: "Alarm times follow: \(source.rawValue)")
+    }
+
+    private var alarmTimesSection: some View {
+        Section(header: Text("Alarm Times"), footer: alarmTimesFooter) {
+            Picker("Control alarm times with", selection: sourceBinding) {
+                ForEach(AlarmModeSource.allCases, id: \.self) { source in
+                    Text(source.displayName).tag(source)
+                }
+            }
+            .disabled(AlarmModeMonitor.focusUnavailableReason != nil && !cfgStore.value.usesFocus)
+        }
+    }
+
+    @ViewBuilder private var alarmTimesFooter: some View {
+        if let reason = AlarmModeMonitor.focusUnavailableReason, !cfgStore.value.usesFocus {
+            Text(reason)
+        } else {
+            Text("A Focus can switch LoopFollow to another alarm mode.")
+        }
+    }
+
+    private var currentMode: AlarmMode {
+        let config = cfgStore.value
+        return config.mode(withID: config.resolvedModeID(modeMonitor.focusModeID)) ?? .builtInDefault
+    }
+
+    /// The Focus filter names a mode that no longer exists.
+    private var focusPointsToDeletedMode: Bool {
+        guard let id = modeMonitor.focusModeID else { return false }
+        return cfgStore.value.mode(withID: id) == nil
+    }
+
+    @ViewBuilder private var focusFooter: some View {
+        let differs = modeMonitor.hubModeSummary(cfgStore.value) != nil && modeMonitor.hubModeDiffers(cfgStore.value)
+        if focusPointsToDeletedMode || differs {
+            VStack(alignment: .leading, spacing: 4) {
+                if focusPointsToDeletedMode {
+                    Text("A Focus points to an alarm mode that no longer exists. Alarms follow Default.")
+                }
+                if differs {
+                    Text("LF Hub has another alarm mode than this phone. It updates when the phone reports its mode.")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var focusSections: some View {
+        if AlarmModeMonitor.hubLacksModes(cfgStore.value) {
+            Section {
+                Label {
+                    Text(AlarmModeMonitor.hubLacksModesWarning)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+            }
+        }
+        Section(footer: focusFooter) {
+            SettingsValueRow(symbol: currentMode.filledIcon, color: currentMode.tint,
+                             title: "Current Mode", value: currentMode.name)
+            if let hub = modeMonitor.hubModeSummary(cfgStore.value) {
+                SettingsValueRow(symbol: "server.rack", color: .blue, title: "LF Hub", value: hub,
+                                 warning: modeMonitor.hubModeDiffers(cfgStore.value))
+            }
+            NavigationLink {
+                AlarmModesView()
+            } label: {
+                SettingsValueRow(symbol: "square.stack.3d.up.fill", color: .purple, title: "Modes",
+                                 value: "\(cfgStore.value.allModes.count)")
+            }
+        }
+        Section {
+            Button {
+                showingFocusSetup = true
+            } label: {
+                HStack(spacing: 12) {
+                    SettingsIcon(symbol: "moon.fill", color: .indigo)
+                    Text("Add to a Focus…")
+                }
+            }
+            .tint(.primary)
+        }
+    }
+
+    private var dayNightSection: some View {
+        Section(
+            header: Text("Day / Night Schedule"),
+            footer: Text("Pick when your day period begins and when your night period begins. " +
+                "Any time from your Day-starts time up until your Night-starts time will count as day; " +
+                "from Night-starts until the next Day-starts will count as night.")
+        ) {
+            DatePicker(
+                "Day starts",
+                selection: dayBinding,
+                displayedComponents: [.hourAndMinute]
+            )
+            .datePickerStyle(.compact)
+
+            DatePicker(
+                "Night starts",
+                selection: nightBinding,
+                displayedComponents: [.hourAndMinute]
+            )
+            .datePickerStyle(.compact)
+        }
     }
 
     @ViewBuilder private var hubFooter: some View {

@@ -204,10 +204,12 @@ struct AlarmSettingsExport: Codable {
         }
 
         // Add imported alarms
-        updatedAlarms.append(contentsOf: alarms)
+        let (configuration, importedAlarms) = AlarmModeEditing.imported(alarmConfiguration, alarms: alarms,
+                                                                        into: storage.alarmConfiguration.value)
+        updatedAlarms.append(contentsOf: importedAlarms)
 
         storage.alarms.value = updatedAlarms
-        storage.alarmConfiguration.value = alarmConfiguration
+        storage.alarmConfiguration.value = configuration
     }
 
     func encodeToJSON() -> String? {

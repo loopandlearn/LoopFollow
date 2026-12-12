@@ -20,6 +20,13 @@ struct AlarmConfiguration: Codable, Equatable {
     var autoSnoozeCGMStart: Bool
     var enableVolumeButtonSnooze: Bool
 
+    // MARK: Alarm modes
+
+    /// What decides when alarms apply; nil is the clock.
+    var modeSource: AlarmModeSource? = nil
+    /// The alarm modes; present once Focus has been chosen.
+    var modes: [AlarmMode]? = nil
+
     static let `default` = AlarmConfiguration(
         muteUntil: nil,
         dayStart: TimeOfDay(hour: 6, minute: 0),
@@ -43,5 +50,32 @@ struct AlarmConfiguration: Codable, Equatable {
             return now >= night || now < day
         }
         return now >= night && now < day
+    }
+}
+
+extension AlarmConfiguration {
+    enum CodingKeys: String, CodingKey {
+        case snoozeUntil, muteUntil, dayStart, nightStart
+        case overrideSystemOutputVolume, forcedOutputVolume, audioDuringCalls, ignoreZeroBG
+        case autoSnoozeCGMStart, enableVolumeButtonSnooze
+        case modeSource, modes
+    }
+
+    /// The mode keys are read leniently: an unreadable source is the clock, and a mode
+    /// that cannot be read is left out, so they never fail the configuration.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        snoozeUntil = try container.decodeIfPresent(Date.self, forKey: .snoozeUntil)
+        muteUntil = try container.decodeIfPresent(Date.self, forKey: .muteUntil)
+        dayStart = try container.decode(TimeOfDay.self, forKey: .dayStart)
+        nightStart = try container.decode(TimeOfDay.self, forKey: .nightStart)
+        overrideSystemOutputVolume = try container.decode(Bool.self, forKey: .overrideSystemOutputVolume)
+        forcedOutputVolume = try container.decode(Float.self, forKey: .forcedOutputVolume)
+        audioDuringCalls = try container.decode(Bool.self, forKey: .audioDuringCalls)
+        ignoreZeroBG = try container.decode(Bool.self, forKey: .ignoreZeroBG)
+        autoSnoozeCGMStart = try container.decode(Bool.self, forKey: .autoSnoozeCGMStart)
+        enableVolumeButtonSnooze = try container.decode(Bool.self, forKey: .enableVolumeButtonSnooze)
+        modeSource = try? container.decodeIfPresent(AlarmModeSource.self, forKey: .modeSource)
+        modes = AlarmMode.lenientList(from: container, forKey: .modes)
     }
 }

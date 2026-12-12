@@ -40,6 +40,8 @@ class Observable {
     /// own wording (e.g. an end alarm's early warning); nil shows the name.
     var currentAlarmTitleOverride = ObservableValue<String?>(default: nil)
     var alarmSoundPlaying = ObservableValue<Bool>(default: false)
+    /// The level the current alarm was last triggered with while alarms follow a Focus.
+    var currentAlarmLevel = ObservableValue<AlarmModeLevel?>(default: nil)
 
     var debug = ObservableValue<Bool>(default: false)
 

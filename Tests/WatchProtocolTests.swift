@@ -56,6 +56,21 @@ struct WatchProtocolTests {
         #expect(WatchState.decode(data) == original)
     }
 
+    @Test("The alarm mode survives the round trip, and a state from an older phone reads without it")
+    func alarmModeRoundTrip() throws {
+        var original = state()
+        original.alarmMode = AlarmModeBadge(name: "Night", symbol: "moon.fill", color: "indigo")
+        let data = try #require(original.encoded())
+        #expect(WatchState.decode(data)?.alarmMode == original.alarmMode)
+
+        var object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object.removeValue(forKey: "alarmMode")
+        let older = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try #require(WatchState.decode(older))
+        #expect(decoded.alarmMode == nil)
+        #expect(decoded.device == "Trio")
+    }
+
     @Test("The active override is the one whose period contains the time")
     func activeOverride() {
         let state = state()

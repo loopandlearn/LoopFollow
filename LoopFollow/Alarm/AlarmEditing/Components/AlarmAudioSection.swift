@@ -10,6 +10,7 @@ struct AlarmAudioSection: View {
     @State private var showingTonePicker = false
 
     @ObservedObject private var backgroundRefreshType = Storage.shared.backgroundRefreshType
+    @ObservedObject private var cfgStore = Storage.shared.alarmConfiguration
 
     var body: some View {
         Section {
@@ -30,13 +31,15 @@ struct AlarmAudioSection: View {
                 TonePickerSheet(selected: $alarm.soundFile)
             }
 
-            AlarmEnumMenuPicker(
-                title: "Play",
-                selection: $alarm.playSoundOption,
-                allowed: PlaySoundOption.allowed(for: alarm.activeOption)
-            )
+            if !cfgStore.value.usesFocus {
+                AlarmEnumMenuPicker(
+                    title: "Play",
+                    selection: $alarm.playSoundOption,
+                    allowed: PlaySoundOption.allowed(for: alarm.activeOption)
+                )
+            }
 
-            if !hideRepeat {
+            if !hideRepeat, !cfgStore.value.usesFocus {
                 AlarmEnumMenuPicker(
                     title: "Repeat",
                     selection: $alarm.repeatSoundOption,
