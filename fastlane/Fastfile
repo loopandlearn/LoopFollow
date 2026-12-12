@@ -286,11 +286,14 @@ platform :ios do
     ])
 
     configure_bundle_id("LoopFollow Watch App", WATCH_IDENTIFIER, [
-      Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
+      Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS,
+      Spaceship::ConnectAPI::BundleIdCapability::Type::PUSH_NOTIFICATIONS
     ])
 
+    # Push Notifications: LF Hub's widget pushes reload the BG complication (watchOS 26).
     configure_bundle_id("LoopFollow Watch Complications", WATCH_WIDGETS_IDENTIFIER, [
-      Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
+      Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS,
+      Spaceship::ConnectAPI::BundleIdCapability::Type::PUSH_NOTIFICATIONS
     ])
 
   end

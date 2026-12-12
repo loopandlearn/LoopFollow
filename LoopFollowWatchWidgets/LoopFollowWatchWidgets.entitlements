@@ -10,5 +10,7 @@
 	<array>
 		<string>$(AppIdentifierPrefix)com.$(unique_id).LoopFollow$(app_suffix).watchkitapp</string>
 	</array>
+	<key>aps-environment</key>
+	<string>development</string>
 </dict>
 </plist>

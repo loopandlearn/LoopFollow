@@ -7,19 +7,42 @@ import WidgetKit
 @main
 struct LoopFollowWatchWidgets: WidgetBundle {
     var body: some Widget {
-        GlucoseComplication()
+        // The same BG complication (same kind); on watchOS 26 and later LF Hub's pushes reload it too.
+        // Two `if`s, since the bundle's builder takes no `else`.
+        if #available(watchOS 26.0, *) {
+            PushedGlucoseComplication()
+        }
+        if #unavailable(watchOS 26.0) {
+            GlucoseComplication()
+        }
     }
 }
 
 struct GlucoseComplication: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "GlucoseComplication", provider: GlucoseTimelineProvider()) { entry in
+    static let kind = "GlucoseComplication"
+
+    static func configuration() -> some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: GlucoseTimelineProvider()) { entry in
             GlucoseComplicationView(entry: entry)
                 .containerBackground(.black, for: .widget)
         }
         .configurationDisplayName("BG")
         .description("Latest BG from LoopFollow on your iPhone.")
         .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline, .accessoryCorner])
+    }
+
+    var body: some WidgetConfiguration {
+        Self.configuration()
+    }
+}
+
+/// LF Hub sends a widget push with each new reading; the reload it brings fetches the reading
+/// (`GlucoseTimelineProvider`). Pushes are budgeted by watchOS like reloads.
+@available(watchOS 26.0, *)
+struct PushedGlucoseComplication: Widget {
+    var body: some WidgetConfiguration {
+        GlucoseComplication.configuration()
+            .pushHandler(ComplicationPushHandler.self)
     }
 }
 

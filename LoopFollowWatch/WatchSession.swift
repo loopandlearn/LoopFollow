@@ -75,6 +75,19 @@ final class WatchSession: NSObject, ObservableObject {
         state = stored
     }
 
+    private nonisolated static let sentPushTokenKey = "sentComplicationPushToken"
+
+    /// Sends the complication's push token to the phone when it is new, queued so it
+    /// arrives even while the phone app sleeps.
+    func sendComplicationPushTokenIfChanged() {
+        guard session.activationState == .activated, let token = ComplicationPushToken.load(),
+              token != UserDefaults.standard.string(forKey: Self.sentPushTokenKey)
+        else { return }
+        session.transferUserInfo([WatchMessageKey.complicationPushToken: token])
+        UserDefaults.standard.set(token, forKey: Self.sentPushTokenKey)
+        LogManager.shared.log(category: .general, message: "Complication push token sent to the phone")
+    }
+
     /// Asks the phone for fresh state; the application context covers the case
     /// where the phone is out of reach.
     func requestState() {
@@ -89,6 +102,7 @@ final class WatchSession: NSObject, ObservableObject {
     /// the phone does not answer or sleeps in LoopFollow Hub mode.
     func refreshIfNeeded() async {
         adoptStoredIfNewer()
+        sendComplicationPushTokenIfChanged()
         guard !isPhoneDataFresh || !isReadingCurrent else { return }
         if credentials?.phoneSleeps != true, session.activationState == .activated, session.isReachable {
             let asked = lastPhoneBuiltAt
@@ -338,6 +352,7 @@ extension WatchSession: WCSessionDelegate {
             self.isReachable = reachable
             self.requestState()
             self.requestCredentialsIfMissing()
+            self.sendComplicationPushTokenIfChanged()
         }
     }
 

@@ -242,6 +242,14 @@ extension WatchSessionManager: WCSessionDelegate {
         if userInfo[WatchCredentials.requestKey] != nil {
             DispatchQueue.main.async { self.sendCredentialsIfChanged(force: true) }
         }
+        if let token = userInfo[WatchMessageKey.complicationPushToken] as? String {
+            DispatchQueue.main.async {
+                guard token != Storage.shared.watchComplicationPushToken.value else { return }
+                Storage.shared.watchComplicationPushToken.value = token
+                LogManager.shared.log(category: .general, message: "[Watch] complication push token received")
+                HubClient.shared.reportWatchComplicationSoon()
+            }
+        }
     }
 
     private static func reply(_ reply: WatchCommandReply, to handler: ([String: Any]) -> Void) {
