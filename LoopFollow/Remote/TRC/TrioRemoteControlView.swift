@@ -18,12 +18,8 @@ struct TrioRemoteControlView: View {
             ]
 
             LazyVGrid(columns: columns, spacing: 16) {
-                CommandButtonView(command: "Meal", iconName: "fork.knife", destination: MealView())
-                CommandButtonView(command: "Bolus", iconName: "syringe", destination: BolusView())
-                CommandButtonView(command: "Temp Target", iconName: "scope", destination: TempTargetView(), isActive: activeTempTarget.value != nil)
-                CommandButtonView(command: "Overrides", iconName: "slider.horizontal.3", destination: OverrideView(), isActive: activeOverrideNote.value != nil)
-                if ProfileRemote.trio.supportsAny(in: remoteCommands.value) {
-                    CommandButtonView(command: "Profiles", iconName: "arrow.triangle.2.circlepath", destination: TherapyProfilesView(remote: .trio))
+                ForEach(RemoteCommandScreen.entries(for: .current), id: \.self) { entry in
+                    CommandButtonView(command: entry.screen.title, iconName: entry.screen.icon, destination: entry.destination, isActive: isActive(entry.screen))
                 }
             }
             .padding(.horizontal)
@@ -31,6 +27,14 @@ struct TrioRemoteControlView: View {
             Spacer()
         }
         .navigationBarTitle("Trio Remote Control", displayMode: .inline)
+    }
+
+    private func isActive(_ screen: RemoteCommandScreen) -> Bool {
+        switch screen {
+        case .tempTarget: return activeTempTarget.value != nil
+        case .overrides: return activeOverrideNote.value != nil
+        default: return false
+        }
     }
 }
 

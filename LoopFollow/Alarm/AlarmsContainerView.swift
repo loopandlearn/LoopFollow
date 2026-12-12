@@ -4,10 +4,18 @@
 import SwiftUI
 
 struct AlarmsContainerView: View {
-    private let embedsInNavigationStack: Bool
+    /// What a Menu search hit opens on top of the alarm list.
+    enum MenuSearchTarget: Hashable {
+        case alarm(UUID)
+        case addAlarm(AlarmType)
+    }
 
-    init(embedsInNavigationStack: Bool = true) {
+    private let embedsInNavigationStack: Bool
+    private let menuSearchTarget: MenuSearchTarget?
+
+    init(embedsInNavigationStack: Bool = true, menuSearchTarget: MenuSearchTarget? = nil) {
         self.embedsInNavigationStack = embedsInNavigationStack
+        self.menuSearchTarget = menuSearchTarget
     }
 
     var body: some View {
@@ -24,7 +32,7 @@ struct AlarmsContainerView: View {
     }
 
     private var content: some View {
-        AlarmListView()
+        AlarmListView(menuSearchTarget: menuSearchTarget)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     NavigationLink {
