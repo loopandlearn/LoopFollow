@@ -5,6 +5,7 @@
 #if !targetEnvironment(macCatalyst)
 
 @preconcurrency import ActivityKit
+import Combine
 import Foundation
 import os
 import UIKit
@@ -42,8 +43,46 @@ final class LiveActivityManager {
             name: .backgroundAudioFailed,
             object: nil,
         )
+        StorageReadiness.whenReady { [weak self] in
+            self?.recordCarriedOverActivities()
+        }
         startPushToStartTokenObservation()
         startActivityUpdatesObservation()
+
+        // Recolor when a line or the unit changes: readings are colored at the unit's
+        // display precision. dropFirst: @Published emits its current value on subscribe;
+        // only react to changes.
+        Publishers.Merge3(
+            Storage.shared.lowLine.$value.dropFirst().map { _ in "thresholds changed" },
+            Storage.shared.highLine.$value.dropFirst().map { _ in "thresholds changed" },
+            Storage.shared.units.$value.dropFirst().map { _ in "units changed" }
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] reason in
+            self?.refreshFromCurrentState(reason: reason)
+        }
+        .store(in: &cancellables)
+    }
+
+    /// Remembers the activities that survive into a new build, so that iOS removing
+    /// them after the update is not taken for a user swipe.
+    private func recordCarriedOverActivities() {
+        let build = [
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+            BuildDetails.default.buildDateString,
+            BuildDetails.default.commitSha,
+        ].map { $0 ?? "" }.joined(separator: " ")
+        let running = Set(Activity<GlucoseLiveActivityAttributes>.activities.map(\.id))
+        var carriedOver = Set(Storage.shared.laCarriedOverActivityIds.value).intersection(running)
+        if Storage.shared.laLastLaunchBuild.value != build {
+            carriedOver.formUnion(running)
+            Storage.shared.laLastLaunchBuild.value = build
+        }
+        carriedOverActivityIds = carriedOver
+        Storage.shared.laCarriedOverActivityIds.value = carriedOver.sorted()
+        if !carriedOver.isEmpty {
+            LogManager.shared.log(category: .general, message: "[LA] carried over from an earlier build: \(carriedOver.sorted())")
+        }
     }
 
     // MARK: - Push-to-start observation
@@ -72,6 +111,7 @@ final class LiveActivityManager {
                     category: .general,
                     message: "[LA] push-to-start token received #\(deliveries) token=…\(tail) (prev=…\(previousTail))\(changed ? " CHANGED" : " same")"
                 )
+                HubClient.shared.reportLiveActivitySoon()
             }
             LogManager.shared.log(
                 category: .general,
@@ -110,8 +150,18 @@ final class LiveActivityManager {
 
     @MainActor
     private func adoptPushToStartActivity(_ activity: Activity<GlucoseLiveActivityAttributes>) {
+        if endedOrphanIDs.contains(activity.id) {
+            LogManager.shared.log(
+                category: .general,
+                message: "[LA] activityUpdates: ignoring ended orphan id=\(activity.id)"
+            )
+            return
+        }
         // Skip if it's the activity we already track (app-initiated path binds it directly).
-        if current?.id == activity.id {
+        // One that a refresh or start bound as an existing activity still gets adopted,
+        // since it may be a push-to-start activity that needs its own deadline.
+        let boundAsExisting = currentBindReason == "bind-existing" || currentBindReason == "reuse"
+        if current?.id == activity.id, !boundAsExisting {
             LogManager.shared.log(
                 category: .general,
                 message: "[LA] activityUpdates: ignoring own activity id=\(activity.id) (already current)"
@@ -146,16 +196,31 @@ final class LiveActivityManager {
             Task {
                 await oldActivity.end(nil, dismissalPolicy: .immediate)
             }
+        } else if current?.id == activity.id {
+            LogManager.shared.log(
+                category: .general,
+                message: "[LA] activityUpdates: adopting current activity id=\(activity.id) (bound via \(currentBindReason))"
+            )
         } else {
             LogManager.shared.log(
                 category: .general,
                 message: "[LA] activityUpdates: adopting new activity id=\(activity.id) (no prior current)"
             )
         }
-        // Fresh deadline — push-to-start-initiated LAs reset the 8-hour clock.
-        Storage.shared.laRenewBy.value = Date().timeIntervalSince1970 + LiveActivityManager.renewalThreshold
-        Storage.shared.laRenewalFailed.value = false
-        cancelRenewalFailedNotification()
+        // An activity bound before this launch keeps its deadline, since iOS counts its
+        // 8 hours from when it started; one started through push-to-start gets a fresh one.
+        let boundBeforeLaunch = (launchBoundActivityId ?? Storage.shared.laBoundActivityId.value) == activity.id
+            && Storage.shared.laRenewBy.value > 0
+        if boundBeforeLaunch {
+            LogManager.shared.log(
+                category: .general,
+                message: "[LA] adopt: id=\(activity.id) was bound before this launch — keeping renewBy=\(Storage.shared.laRenewBy.value)"
+            )
+        } else {
+            Storage.shared.laRenewBy.value = Date().timeIntervalSince1970 + LiveActivityManager.renewalThreshold
+            Storage.shared.laRenewalFailed.value = false
+            cancelRenewalFailedNotification()
+        }
         dismissedByUser = false
         // A fresh LA invalidates any latched foreground-restart intent — the
         // condition that prompted the latch (overlay showing / renewal failed)
@@ -176,7 +241,7 @@ final class LiveActivityManager {
     /// directly to the Live Activity while the app is still foreground-active,
     /// ensuring the LA is up to date the moment the lock screen appears.
     @objc private func handleWillResignActive() {
-        guard Storage.shared.laEnabled.value, let activity = current else { return }
+        guard Storage.shared.laEnabled.value, !HubClient.shared.drivesLiveActivity, let activity = current else { return }
 
         refreshCoalescer.cancel()
 
@@ -205,7 +270,7 @@ final class LiveActivityManager {
             await activity.update(content)
             LogManager.shared.log(category: .general, message: "[LA] resign-active flush sent seq=\(nextSeq)", isDebug: true)
             // Also send APNs so the extension receives the latest token-based update.
-            if let token = pushToken {
+            if let token = pushToken, APNsCredentialValidator.hasValidLoopFollowKey {
                 await APNSClient.shared.sendLiveActivityUpdate(pushToken: token, state: state)
             }
         }
@@ -433,7 +498,29 @@ final class LiveActivityManager {
     /// and arrives within a few seconds of the first request.
     private static let pushToStartTokenRetryDelay: TimeInterval = 10
 
+    private var cancellables = Set<AnyCancellable>()
     private(set) var current: Activity<GlucoseLiveActivityAttributes>?
+    /// The `logReason` of the bind that made `current` the tracked activity.
+    private var currentBindReason = ""
+    /// The activity bound when the previous launch ended, read before this launch's first bind.
+    private var launchBoundActivityId: String?
+    /// Activities started by an earlier build of the app.
+    private var carriedOverActivityIds: Set<String> = []
+    /// Activities ended as orphans; `activityUpdates` may still deliver them.
+    private var endedOrphanIDs: Set<String> = []
+
+    /// Push token of the activity currently tracked, as reported to LF Hub.
+    var currentPushToken: String? {
+        current == nil ? nil : pushToken
+    }
+
+    /// Whether an activity is running (active or stale), bound or not.
+    var hasRunningActivity: Bool {
+        Activity<GlucoseLiveActivityAttributes>.activities.contains {
+            ($0.activityState == .active || $0.activityState == .stale) && !endedOrphanIDs.contains($0.id)
+        }
+    }
+
     private var stateObserverTask: Task<Void, Never>?
     private var updateTask: Task<Void, Never>?
     private var seq: Int = 0
@@ -505,7 +592,10 @@ final class LiveActivityManager {
         // If an activity is already running and not stale we adopt/reuse it
         // (covers warm starts where the LA survived a relaunch); only truly new
         // starts go through createActivity (local when foreground, APNs otherwise).
-        if let existing = Activity<GlucoseLiveActivityAttributes>.activities.first {
+        // The tracked activity comes first, then any active one; the others are orphans.
+        let activities = Activity<GlucoseLiveActivityAttributes>.activities
+        let tracked = activities.first { $0.id == current?.id && $0.activityState == .active }
+        if let existing = tracked ?? activities.first(where: { $0.activityState == .active }) ?? activities.first {
             let renewBy = Storage.shared.laRenewBy.value
             let now = Date().timeIntervalSince1970
             let staleDatePassed = existing.content.staleDate.map { $0 <= Date() } ?? false
@@ -526,6 +616,7 @@ final class LiveActivityManager {
                 }
                 bind(to: existing, logReason: "reuse")
                 Storage.shared.laRenewalFailed.value = false
+                endOrphanedActivities()
                 return
             }
             LogManager.shared.log(
@@ -533,6 +624,9 @@ final class LiveActivityManager {
                 message: "[LA] existing activity is stale on startIfNeeded — replacing (staleDatePassed=\(staleDatePassed), inRenewalWindow=\(inRenewalWindow))"
             )
             createActivity(reason: startReason, oldActivity: existing)
+            if currentBindReason.hasPrefix("local-create") {
+                endOrphanedActivities()
+            }
             return
         }
         createActivity(reason: startReason, oldActivity: nil)
@@ -669,7 +763,9 @@ final class LiveActivityManager {
     /// deadline has passed, working around Apple's 8-hour maximum LA lifetime.
     /// Returns true if renewal was performed (caller should return early).
     private func renewIfNeeded(snapshot: GlucoseSnapshot) -> Bool {
-        guard let oldActivity = current else { return false }
+        // LF Hub renews through push-to-start when it drives the activity or pushes with the key an admin shares.
+        guard !HubClient.shared.drivesLiveActivity, !HubClient.shared.expectsSharedApnKey,
+              let oldActivity = current else { return false }
 
         let renewBy = Storage.shared.laRenewBy.value
         guard renewBy > 0, Date().timeIntervalSince1970 >= renewBy else { return false }
@@ -726,17 +822,16 @@ final class LiveActivityManager {
 
     /// Foreground-only local creation via Activity.request(pushType: .token).
     /// Returns false when creation is not possible; the caller decides whether
-    /// to fall back to push-to-start. APNs credentials stay a hard prerequisite
-    /// even here — background renewal and updates depend on them.
+    /// to fall back to push-to-start. APNs credentials, this app's own or the key
+    /// LF Hub holds, stay a hard prerequisite even here — background renewal and
+    /// updates depend on them.
     @MainActor
     private func attemptLocalCreate(
         reason: String,
         oldActivity: Activity<GlucoseLiveActivityAttributes>?,
         snapshot: GlucoseSnapshot? = nil
     ) -> Bool {
-        let keyId = Storage.shared.lfKeyId.value
-        let apnsKey = Storage.shared.lfApnsKey.value
-        guard APNsCredentialValidator.isFullyConfigured(keyId: keyId, apnsKey: apnsKey) else {
+        guard APNsCredentialValidator.hasValidLoopFollowKey || HubClient.shared.liveActivityUsesSharedKey else {
             LogManager.shared.log(
                 category: .general,
                 message: "[LA] local create (\(reason)) blocked — APNs credentials missing"
@@ -830,11 +925,21 @@ final class LiveActivityManager {
         oldActivity: Activity<GlucoseLiveActivityAttributes>?,
         snapshot: GlucoseSnapshot? = nil
     ) {
+        // The app cannot sign a push-to-start with the key LF Hub holds; the hub renews
+        // the activity, and the app starts one locally the next time it is open.
+        if HubClient.shared.expectsSharedApnKey {
+            LogManager.shared.log(
+                category: .general,
+                message: "[LA] push-to-start (\(reason)) skipped — LF Hub pushes with the key an admin shares (shared=\(HubClient.shared.apnsKeyShared.value))"
+            )
+            return
+        }
+
         // Validate APNs credentials up-front — push-to-start is the only
         // transport, so missing/invalid creds mean the LA will never display.
         let keyId = Storage.shared.lfKeyId.value
         let apnsKey = Storage.shared.lfApnsKey.value
-        guard APNsCredentialValidator.isFullyConfigured(keyId: keyId, apnsKey: apnsKey) else {
+        guard APNsCredentialValidator.hasValidLoopFollowKey else {
             LogManager.shared.log(
                 category: .general,
                 message: "[LA] push-to-start (\(reason)) blocked — APNs credentials missing or invalid (keyId valid=\(APNsCredentialValidator.isValidKeyId(keyId)), apnsKey valid=\(APNsCredentialValidator.isValidApnsKey(apnsKey)))"
@@ -1121,6 +1226,8 @@ final class LiveActivityManager {
         }
 
         guard let activity = current else { return }
+        // LF Hub sends every update while it drives the activity.
+        if HubClient.shared.drivesLiveActivity { return }
 
         updateTask?.cancel()
 
@@ -1181,7 +1288,13 @@ final class LiveActivityManager {
             lastUpdateTime = Date()
             LogManager.shared.log(category: .general, message: "[LA] updated id=\(activityID) seq=\(nextSeq) reason=\(reason)", isDebug: true)
 
-            if let token = pushToken {
+            if !APNsCredentialValidator.hasValidLoopFollowKey {
+                LogManager.shared.log(
+                    category: .general,
+                    message: "[LA] update seq=\(nextSeq) reason=\(reason) — no APN key of this app's own, APNs skipped",
+                    isDebug: true
+                )
+            } else if let token = pushToken {
                 await APNSClient.shared.sendLiveActivityUpdate(pushToken: token, state: state)
             } else {
                 LogManager.shared.log(
@@ -1200,6 +1313,7 @@ final class LiveActivityManager {
         for activity in Activity<GlucoseLiveActivityAttributes>.activities {
             guard activity.id != current?.id else { continue }
             let orphanID = activity.id
+            endedOrphanIDs.insert(orphanID)
             Task {
                 await activity.end(nil, dismissalPolicy: .immediate)
                 LogManager.shared.log(category: .general, message: "Ended orphaned Live Activity id=\(orphanID)")
@@ -1209,7 +1323,12 @@ final class LiveActivityManager {
 
     private func bind(to activity: Activity<GlucoseLiveActivityAttributes>, logReason: String) {
         if current?.id == activity.id { return }
+        if launchBoundActivityId == nil {
+            launchBoundActivityId = Storage.shared.laBoundActivityId.value
+        }
         current = activity
+        currentBindReason = logReason
+        Storage.shared.laBoundActivityId.value = activity.id
         let wasEndingForRestart = endingForRestart
         dismissedByUser = false
         endingForRestart = false
@@ -1225,9 +1344,26 @@ final class LiveActivityManager {
     private func observePushToken(for activity: Activity<GlucoseLiveActivityAttributes>) {
         tokenObservationTask?.cancel()
         let activityID = activity.id
+        // An activity started through push-to-start may already hold its token, which
+        // pushTokenUpdates does not always deliver.
+        if let tokenData = activity.pushToken {
+            let token = tokenData.map { String(format: "%02x", $0) }.joined()
+            if token != pushToken {
+                let previousTail = pushToken.map { String($0.suffix(8)) } ?? "nil"
+                pushToken = token
+                LogManager.shared.log(
+                    category: .general,
+                    message: "[LA] push token read id=\(activityID) token=…\(token.suffix(8)) (prev=…\(previousTail))"
+                )
+                HubClient.shared.reportLiveActivitySoon()
+            }
+        } else {
+            LogManager.shared.log(category: .general, message: "[LA] no push token yet id=\(activityID)")
+        }
         tokenObservationTask = Task {
             for await tokenData in activity.pushTokenUpdates {
                 let token = tokenData.map { String(format: "%02x", $0) }.joined()
+                guard token != self.pushToken else { continue }
                 let previousTail = self.pushToken.map { String($0.suffix(8)) } ?? "nil"
                 let tail = String(token.suffix(8))
                 self.pushToken = token
@@ -1235,6 +1371,7 @@ final class LiveActivityManager {
                     category: .general,
                     message: "[LA] push token received id=\(activityID) token=…\(tail) (prev=…\(previousTail))"
                 )
+                HubClient.shared.reportLiveActivitySoon()
             }
         }
     }
@@ -1295,7 +1432,9 @@ final class LiveActivityManager {
     private func scheduleApnsCredentialsMissingNotification() {
         let content = UNMutableNotificationContent()
         content.title = "Live Activity Setup Needed"
-        content.body = "APNs credentials are missing or invalid. Configure them in Settings → APN."
+        content.body = HubClient.shared.isConnected && HubClient.shared.apnsKeyShared.value
+            ? "LF Hub updates the Live Activity only while Background Refresh uses LF Hub. Choose LF Hub there, or add an APN key in Settings → APN."
+            : "APNs credentials are missing or invalid. Configure them in Settings → APN."
         content.sound = .default
         let request = UNNotificationRequest(
             identifier: LiveActivityManager.apnsCredentialsNotificationID,
@@ -1332,6 +1471,7 @@ final class LiveActivityManager {
                     let wasCurrentActivity = current?.id == activity.id
                     if wasCurrentActivity {
                         current = nil
+                        HubClient.shared.reportLiveActivitySoon()
                         // Do NOT clear laRenewBy here. Preserving it means handleForeground()
                         // can detect the renewal window on the next foreground event and restart
                         // automatically — whether the LA ended normally (.ended) or was
@@ -1375,6 +1515,11 @@ final class LiveActivityManager {
                         //     handleForeground() does NOT re-enter the renewal path on the next
                         //     foreground — the renewal intent is cancelled by the user's choice.
                         //
+                        // (e) iOS removes an app's Live Activities when the app is updated.
+                        //     The removal reaches an activity started by an earlier build,
+                        //     after the new build has launched. Restart right away when the
+                        //     app is visible, otherwise on the next foreground.
+                        //
                         // Gated on `wasCurrentActivity`: the user can only swipe the
                         // foreground LA. A .dismissed for an activity we no longer track is a
                         // stale observer (the activity was ended programmatically and iOS is
@@ -1395,6 +1540,16 @@ final class LiveActivityManager {
                             //     post-410 end whose iOS-side dismissal landed hours later).
                             //     Not a user swipe — no flags to set.
                             LogManager.shared.log(category: .general, message: "[LA] dismissed by stale observer (id=\(activity.id) is not current) — no action")
+                        } else if carriedOverActivityIds.contains(activity.id) {
+                            // (e) Removed by iOS after an app update.
+                            Storage.shared.laRenewalFailed.value = true
+                            Task { @MainActor in
+                                let visible = self.isAppVisibleForLiveActivityStart()
+                                LogManager.shared.log(category: .general, message: "[LA] dismissed by iOS after app update (id=\(activity.id), visible=\(visible)) — restarting \(visible ? "now" : "on next foreground")")
+                                if visible {
+                                    self.performForegroundRestart()
+                                }
+                            }
                         } else {
                             // (c) User decision — cancel renewal intent, block auto-restart.
                             dismissedByUser = true

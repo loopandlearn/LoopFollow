@@ -276,7 +276,10 @@ struct MoreMenuView: View {
             onShare: { noticeText in
                 let presenter = UIApplication.shared.topMost
                 presenter?.dismiss(animated: true) {
-                    presentLogShareSheet(noticeText: noticeText, logFiles: files)
+                    Task { @MainActor in
+                        let hubFiles = await HubClient.shared.diagnosticLogFiles()
+                        presentLogShareSheet(noticeText: noticeText, logFiles: files + hubFiles)
+                    }
                 }
             }
         )
@@ -437,7 +440,7 @@ enum MenuRoute: Hashable {
         switch self {
         case .home: HomeContentView(isModal: true)
         case .alarms: AlarmsContainerView(embedsInNavigationStack: false)
-        case .remote: RemoteContentView()
+        case .remote: RemoteContentView(embedsInNavigationStack: false)
         case .nightscout: NightscoutContentView()
         case .snoozer: SnoozerView()
         case .treatments: TreatmentsView()

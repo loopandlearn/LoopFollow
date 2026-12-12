@@ -52,8 +52,10 @@ enum DirectCommandSender {
         switch action {
         case let .bolus(units):
             payload.bolusAmount = Decimal(units)
+            payload.commandID = UUID().uuidString
         case let .meal(carbs, fat, protein, bolus, consumedAt):
             payload.commandType = .meal
+            payload.commandID = UUID().uuidString
             payload.carbs = carbs > 0 ? Int(carbs) : nil
             payload.fat = fat > 0 ? Int(fat) : nil
             payload.protein = protein > 0 ? Int(protein) : nil
@@ -73,7 +75,7 @@ enum DirectCommandSender {
             payload.duration = Int(preset.durationSeconds / 60)
         case .cancelTempTarget:
             payload.commandType = .cancelTempTarget
-        case .snoozeAlarm:
+        case .snoozeAlarm, .snoozeAll:
             return (false, "Snoozing needs the iPhone.")
         }
 
@@ -121,7 +123,7 @@ enum DirectCommandSender {
             )
         case .cancelOverride:
             payload = LoopAPNSCommands.cancelOverridePayload(returnInfo: remote.returnNotification)
-        case .startTempTarget, .cancelTempTarget, .snoozeAlarm:
+        case .startTempTarget, .cancelTempTarget, .snoozeAlarm, .snoozeAll:
             return (false, "This command is not available for Loop.")
         }
 
