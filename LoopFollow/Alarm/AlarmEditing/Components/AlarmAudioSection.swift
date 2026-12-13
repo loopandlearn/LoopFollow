@@ -27,7 +27,7 @@ struct AlarmAudioSection: View {
             }
             .buttonStyle(.plain)
             .sheet(isPresented: $showingTonePicker) {
-                TonePickerSheet(selected: $alarm.soundFile)
+                TonePickerSheet(alarmSound: $alarm.soundFile, occasion: AlarmToneCatalog.occasion(for: alarm))
             }
 
             AlarmEnumMenuPicker(
@@ -118,17 +118,42 @@ extension AlarmEnumMenuPicker where E: CaseIterable {
 }
 
 private struct TonePickerSheet: View {
-    @Binding var selected: SoundFile
+    /// The alarm's sound. It takes the pick when the sheet closes: changing it redraws the
+    /// editor row this sheet is presented from, which would close the Trio Alarm Sounds page.
+    @Binding var alarmSound: SoundFile
+    /// Which Trio alarm sounds to offer, see `AlarmToneCatalog.occasion(for:)`.
+    let occasion: AlarmToneCatalog.Occasion
     @Environment(\.dismiss) private var dismiss
+
+    @State private var selected: SoundFile
+
+    init(alarmSound: Binding<SoundFile>, occasion: AlarmToneCatalog.Occasion) {
+        _alarmSound = alarmSound
+        self.occasion = occasion
+        _selected = State(initialValue: alarmSound.wrappedValue)
+    }
 
     @State private var customSounds: [CustomSound] = []
     @State private var showingImporter = false
     @State private var importError: String?
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollViewReader { proxy in
                 List {
+                    Section {
+                        NavigationLink(value: TrioAlarmSoundsPage()) {
+                            HStack {
+                                Text("Trio Alarm Sounds")
+                                if AlarmToneCatalog.isTrioSound(selected) {
+                                    Spacer()
+                                    Text(selected.displayName)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                        }
+                    }
+
                     Section {
                         ForEach(customSounds) { sound in
                             toneRow(tone: .custom(sound.id), label: sound.displayName)
@@ -155,6 +180,9 @@ private struct TonePickerSheet: View {
                     }
                 }
                 .navigationTitle("Choose Tone")
+                .navigationDestination(for: TrioAlarmSoundsPage.self) { _ in
+                    TrioAlarmSoundsView(selected: $selected, occasion: occasion)
+                }
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") {
@@ -185,6 +213,7 @@ private struct TonePickerSheet: View {
                 )
             }
         }
+        .onDisappear { alarmSound = selected }
     }
 
     @ViewBuilder
@@ -242,3 +271,5 @@ private struct TonePickerSheet: View {
         }
     }
 }
+
+private struct TrioAlarmSoundsPage: Hashable {}
