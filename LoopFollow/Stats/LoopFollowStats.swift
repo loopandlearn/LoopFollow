@@ -69,12 +69,23 @@ enum LoopFollowStats {
             LogManager.shared.log(category: .nightscout, message: "Statistics report, error fetching profile data: \(error.localizedDescription)")
         }
         let source = site.usingTimeZone(reportTimeZone(profile: profile?.timeZone))
+        // Every basal schedule the site has had over the period, so days before a settings change
+        // are counted with the schedule in force then. Without it the report uses today's
+        // schedule for the whole period, and says so.
+        let now = Date()
+        var history: BasalScheduleHistory?
+        do {
+            history = try await site.basalScheduleHistory(in: definition.range.resolve(now: now))
+        } catch {
+            LogManager.shared.log(category: .nightscout, message: "Statistics report, error fetching basal schedule history: \(error.localizedDescription)")
+        }
         let options = ReportOptions(
             basalSchedule: profile?.basalSchedule,
+            basalScheduleHistory: history,
             therapySettings: profile?.therapySettings,
             metadata: ReportMetadata(appName: "LoopFollow", appVersion: info.appVersion)
         )
-        return try await AIDReport.generate(definition, from: source, options: options)
+        return try await AIDReport.generate(definition, from: source, options: options, now: now)
     }
 
     /// Like `report(_:)`, but throws a readable error when no Nightscout site is configured.
