@@ -20,14 +20,20 @@ struct ContactSettingsView: View {
                     .padding(.vertical, 4)
 
                 if HubClient.shared.isHubMode {
-                    Label(HubModeLimits.contactNote, systemImage: "xmark.circle")
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
+                    if HubClient.shared.offers("contactImage") {
+                        Label(HubModeLimits.contactByHubNote, systemImage: "bell.badge")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                    } else {
+                        Label(HubModeLimits.contactNote, systemImage: "xmark.circle")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                    }
                 }
 
                 Toggle("Enable Contact BG Updates", isOn: $viewModel.contactEnabled)
                     .toggleStyle(SwitchToggleStyle())
-                    .disabled(HubClient.shared.isHubMode)
+                    .disabled(HubClient.shared.isHubMode && !HubClient.shared.offers("contactImage"))
                     .onChange(of: viewModel.contactEnabled) { isEnabled in
                         if isEnabled {
                             requestContactAccess()
