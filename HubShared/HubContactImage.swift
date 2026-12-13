@@ -211,10 +211,16 @@ enum HubContactImage {
         if config.trend == .include, config.trendTarget == type { extras.append(texts.trend) }
         if config.delta == .include, config.deltaTarget == type { extras.append(texts.delta) }
         if config.iob == .include, config.iobTarget == type { extras.append(texts.iob) }
-        if config.showTime, type == .BG { extras.append(texts.time) }
 
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
+        // With the reading's time: the BG, the included values and the time each on a line of their own
+        if config.showTime, type == .BG {
+            var lines = [(text: primary, size: CGFloat(extras.isEmpty ? 150 : 120), bold: true)]
+            if !extras.isEmpty { lines.append((extras.joined(separator: " "), 72, false)) }
+            lines.append((texts.time, extras.isEmpty ? 70 : 58, false))
+            return stacked(lines, size: size, background: background, color: textColor, paragraph: paragraph)
+        }
         let maxFontSize: CGFloat = extras.count >= 2 ? 140 : (extras.isEmpty ? 200 : 160)
         let extraFontSize: CGFloat = extras.count >= 2 ? 60 : 90
         let fontSize = max(40, maxFontSize - CGFloat(primary.count * 15))
@@ -247,6 +253,42 @@ enum HubContactImage {
                     .foregroundColor: textColor,
                     .paragraphStyle: paragraph,
                 ])
+            }
+        }
+    }
+
+    /// Lines centered one above the other, each drawn smaller when it would not fit the width.
+    private static func stacked(
+        _ lines: [(text: String, size: CGFloat, bold: Bool)],
+        size: CGSize,
+        background: UIColor,
+        color: UIColor,
+        paragraph: NSParagraphStyle
+    ) -> UIImage {
+        let maxWidth = size.width - 24
+        let fonts: [UIFont] = lines.map { line in
+            var font = line.bold ? UIFont.boldSystemFont(ofSize: line.size) : UIFont.systemFont(ofSize: line.size)
+            let width = (line.text as NSString).size(withAttributes: [.font: font]).width
+            if width > maxWidth {
+                let fitted = max(20, line.size * maxWidth / width)
+                font = line.bold ? UIFont.boldSystemFont(ofSize: fitted) : UIFont.systemFont(ofSize: fitted)
+            }
+            return font
+        }
+        let total = fonts.reduce(0) { $0 + $1.lineHeight }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            background.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            var y = max(0, (size.height - total) / 2)
+            for (line, font) in zip(lines, fonts) {
+                line.text.draw(in: CGRect(x: 0, y: y, width: size.width, height: font.lineHeight), withAttributes: [
+                    .font: font,
+                    .foregroundColor: color,
+                    .paragraphStyle: paragraph,
+                ])
+                y += font.lineHeight
             }
         }
     }
