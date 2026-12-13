@@ -42,6 +42,7 @@ end
 
 APP_SUFFIX = loopfollow_app_suffix
 APP_IDENTIFIER = "com.#{TEAMID}.LoopFollow#{APP_SUFFIX}"
+APP_NAME = "LoopFollow#{APP_SUFFIX.delete('.')}"
 LA_IDENTIFIER = "#{APP_IDENTIFIER}.LoopFollowLAExtension"
 NOTIFICATION_SERVICE_IDENTIFIER = "#{APP_IDENTIFIER}.LoopFollowNotificationService"
 WATCH_IDENTIFIER = "#{APP_IDENTIFIER}.watchkitapp"
@@ -54,8 +55,8 @@ NOTIFICATION_SERVICE_SETUP_DOCS = "https://loopfollowdocs.org/build/lf-browser-b
 # by hand, and a profile from the Create Certificates action.
 def notification_service_setup_error!
   UI.user_error!(
-    "The LoopFollow Notification Service identifier is not set up yet. Run the Add Identifiers action, " \
-    "add the LoopFollow App Group to the LoopFollow Notification Service identifier, " \
+    "The #{APP_NAME} Notification Service identifier is not set up yet. Run the Add Identifiers action, " \
+    "add the #{APP_NAME} App Group to the #{APP_NAME} Notification Service identifier, " \
     "run the Create Certificates action, then build again. Instructions: #{NOTIFICATION_SERVICE_SETUP_DOCS}"
   )
 end
@@ -65,7 +66,7 @@ end
 def watch_setup_error!
   UI.user_error!(
     "The Apple Watch app identifiers are not set up yet. Run the Add Identifiers action, " \
-    "add the LoopFollow App Group to the LoopFollow Watch App and LoopFollow Watch Complications identifiers, " \
+    "add the #{APP_NAME} App Group to the #{APP_NAME} Watch App and #{APP_NAME} Watch Complications identifiers, " \
     "then build again. Instructions: #{WATCH_SETUP_DOCS}"
   )
 end
@@ -260,36 +261,51 @@ platform :ios do
       key_content: "#{FASTLANE_KEY}"
     )
 
-    def configure_bundle_id(name, identifier, capabilities)
+    # Identifiers are named "<APP_NAME> <role>". An identifier that still carries the
+    # unprefixed "LoopFollow <role>" default gets the app's own name; any other name is kept.
+    def configure_bundle_id(role, identifier, capabilities)
+      name = [APP_NAME, role].compact.join(" ")
+      default_name = ["LoopFollow", role].compact.join(" ")
       bundle_id = Spaceship::ConnectAPI::BundleId.find(identifier) || Spaceship::ConnectAPI::BundleId.create(
         name:       name,
         identifier: identifier,
         platform:   "IOS"
       )
+      if bundle_id.name == default_name && name != default_name
+        begin
+          Spaceship::ConnectAPI.client.provisioning_request_client.patch(
+            "v1/bundleIds/#{bundle_id.id}",
+            { data: { type: "bundleIds", id: bundle_id.id, attributes: { name: name } } }
+          )
+          UI.message("Renamed identifier #{identifier} from \"#{default_name}\" to \"#{name}\"")
+        rescue => e
+          UI.important("Could not rename identifier #{identifier} to \"#{name}\": #{e.message}")
+        end
+      end
       existing = bundle_id.get_capabilities.map(&:capability_type)
       capabilities.reject { |c| existing.include?(c) }.each do |cap|
         bundle_id.create_capability(cap)
       end
     end
 
-    configure_bundle_id("LoopFollow", APP_IDENTIFIER, [
+    configure_bundle_id(nil, APP_IDENTIFIER, [
       Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS,
       Spaceship::ConnectAPI::BundleIdCapability::Type::PUSH_NOTIFICATIONS
     ])
 
-    configure_bundle_id("LoopFollow Live Activity Extension", LA_IDENTIFIER, [
+    configure_bundle_id("Live Activity Extension", LA_IDENTIFIER, [
       Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
     ])
 
-    configure_bundle_id("LoopFollow Notification Service", NOTIFICATION_SERVICE_IDENTIFIER, [
+    configure_bundle_id("Notification Service", NOTIFICATION_SERVICE_IDENTIFIER, [
       Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
     ])
 
-    configure_bundle_id("LoopFollow Watch App", WATCH_IDENTIFIER, [
+    configure_bundle_id("Watch App", WATCH_IDENTIFIER, [
       Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
     ])
 
-    configure_bundle_id("LoopFollow Watch Complications", WATCH_WIDGETS_IDENTIFIER, [
+    configure_bundle_id("Watch Complications", WATCH_WIDGETS_IDENTIFIER, [
       Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
     ])
 
@@ -306,6 +322,7 @@ platform :ios do
       key_content: "#{FASTLANE_KEY}"
     )
 
+    ensure_notification_service_identifier_exists
     ensure_watch_identifiers_exist
 
     match(
