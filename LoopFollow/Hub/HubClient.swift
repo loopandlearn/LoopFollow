@@ -1136,6 +1136,13 @@ final class HubClient {
         try await handled()
     }
 
+    /// Ends the joint snooze of the alarm's type on every phone. The alarm must be one the hub has.
+    func endJointSnooze(_ alarmID: UUID) async throws {
+        _ = try await send("DELETE", "/v1/device/alarm/\(alarmID.uuidString)/jointsnooze")
+        LogManager.shared.log(category: .hub, message: "Joint snooze ended for everyone from alarm \(alarmID)")
+        await refreshStatus()
+    }
+
     /// The alarm the hub is sounding that is the current alarm here, if any.
     @MainActor private var adoptedAlarm: UUID?
 

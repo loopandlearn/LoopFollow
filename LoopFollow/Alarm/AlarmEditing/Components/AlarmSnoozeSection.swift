@@ -72,5 +72,7 @@ struct AlarmSnoozeSection: View {
                 )
             }
         }
+
+        AlarmJointSection(alarm: $alarm)
     }
 }
