@@ -107,6 +107,10 @@ struct Alarm: Identifiable, Codable, Equatable {
     /// When is the alarm active
     var activeOption: ActiveOption = .always
 
+    /// Marked joint: holding Snooze on it snoozes the joint alarms of its type on every phone that
+    /// follows the patient through LF Hub. A tap snoozes it on this phone only, as for any alarm.
+    var joint: Bool = false
+
     // MARK: - Codable (Custom implementation for backward compatibility)
 
     enum CodingKeys: String, CodingKey {
@@ -120,6 +124,7 @@ struct Alarm: Identifiable, Codable, Equatable {
         case missedBolusIgnoreUnderGrams, missedBolusIgnoreUnderBG
         case bolusCountThreshold, bolusWindowMinutes
         case sensorLifetimeDays
+        case joint
     }
 
     init(from decoder: Decoder) throws {
@@ -154,6 +159,7 @@ struct Alarm: Identifiable, Codable, Equatable {
         bolusCountThreshold = try container.decodeIfPresent(Int.self, forKey: .bolusCountThreshold)
         bolusWindowMinutes = try container.decodeIfPresent(Int.self, forKey: .bolusWindowMinutes)
         sensorLifetimeDays = try container.decodeIfPresent(Int.self, forKey: .sensorLifetimeDays)
+        joint = try container.decodeIfPresent(Bool.self, forKey: .joint) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -186,6 +192,8 @@ struct Alarm: Identifiable, Codable, Equatable {
         try container.encodeIfPresent(bolusCountThreshold, forKey: .bolusCountThreshold)
         try container.encodeIfPresent(bolusWindowMinutes, forKey: .bolusWindowMinutes)
         try container.encodeIfPresent(sensorLifetimeDays, forKey: .sensorLifetimeDays)
+        // Only a joint alarm carries the key, so the export of any other alarm is unchanged.
+        if joint { try container.encode(joint, forKey: .joint) }
     }
 
     // ─────────────────────────────────────────────────────────────
