@@ -124,8 +124,9 @@ class AlarmManager {
             }
 
             // If the alarm itself is snoozed skip it, and skip lower‑priority alarms of the same type.
-            // We still want other types af alarm to go off, so we continue here without breaking
-            if let until = alarm.snoozedUntil, until > now {
+            // We still want other types af alarm to go off, so we continue here without breaking.
+            // A joint alarm snoozed for everyone from another phone counts as snoozed.
+            if HubClient.shared.snoozedUntil(alarm, now: now) != nil {
                 skipType = alarm.type
                 continue
             }

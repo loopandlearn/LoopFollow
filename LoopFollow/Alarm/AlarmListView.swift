@@ -19,6 +19,8 @@ private enum SheetInfo: Identifiable {
 
 struct AlarmListView: View {
     @ObservedObject private var store = Storage.shared.alarms
+    /// A joint alarm snoozed for everyone lists as snoozed.
+    @ObservedObject private var jointSnoozes = HubClient.shared.jointSnoozes
     @State private var sheetInfo: SheetInfo?
     @State private var deleteAfterDismiss: UUID?
     @State private var selectedAlarm: Alarm?
@@ -45,13 +47,18 @@ struct AlarmListView: View {
 
     // MARK: - Categorized Alarms
 
+    /// When the alarm's own snooze, or the joint snooze of a joint alarm, ends; nil while neither holds.
+    private func snoozedUntil(_ alarm: Alarm) -> Date? {
+        HubClient.shared.snoozedUntil(alarm, now: now)
+    }
+
     private var snoozedAlarms: [Alarm] {
-        store.value.filter { $0.snoozedUntil ?? .distantPast > now && $0.isEnabled && matches($0) }
+        store.value.filter { snoozedUntil($0) != nil && $0.isEnabled && matches($0) }
             .sorted(by: Alarm.byPriorityThenSpec)
     }
 
     private var activeAlarms: [Alarm] {
-        store.value.filter { $0.isEnabled && ($0.snoozedUntil ?? .distantPast <= now) && matches($0) }
+        store.value.filter { $0.isEnabled && snoozedUntil($0) == nil && matches($0) }
             .sorted(by: Alarm.byPriorityThenSpec)
     }
 
@@ -152,11 +159,13 @@ struct AlarmListView: View {
                     Text(alarm.name)
                         .foregroundColor(.primary)
 
-                    if let until = alarm.snoozedUntil, until > now {
+                    if let until = snoozedUntil(alarm) {
                         HStack(spacing: 4) {
                             Image(systemName: "zzz")
                                 .font(.caption2)
-                            Text("Snoozed until \(until, formatter: timeFormatter)")
+                            Text(until == alarm.snoozedUntil
+                                ? "Snoozed until \(until, formatter: timeFormatter)"
+                                : "Snoozed for everyone until \(until, formatter: timeFormatter)")
                                 .font(.caption)
                         }
                         .foregroundColor(.secondary)

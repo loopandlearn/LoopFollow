@@ -197,6 +197,8 @@ final class HubClient {
             let hasData: Bool?
             /// Counts the changes of the patient's data sources.
             let sourceRevision: Int?
+            /// The joint snoozes that have not ended; absent on a hub without joint alarms.
+            var jointSnoozes: [JointSnooze]? = nil
         }
 
         struct Live: Decodable {
@@ -219,6 +221,15 @@ final class HubClient {
         let device: Device
         let patient: Patient
         let live: Live
+    }
+
+    /// The patient's joint alarms of one type, snoozed for everyone from one phone.
+    struct JointSnooze: Codable, Equatable {
+        /// The alarm type's raw value.
+        let type: String
+        let until: Date
+        /// The name of the phone it was snoozed on.
+        let by: String
     }
 
     /// The API version this app speaks.
@@ -336,6 +347,37 @@ final class HubClient {
     /// The connected hub reported the feature in its last status.
     func offers(_ feature: String) -> Bool {
         isConnected && hubInfo.value?.features.contains(feature) == true
+    }
+
+    /// The hub feature for joint alarms: an alarm's joint flag, snoozing the joint alarms of a type
+    /// for everyone, and the joint snoozes in the status.
+    static let jointSnoozeFeature = "jointSnooze"
+
+    /// Whether an alarm of this type can be joint: the hub offers joint alarms and checks the type.
+    func canBeJoint(_ type: AlarmType) -> Bool {
+        offers(Self.jointSnoozeFeature) && Self.hubChecks(type, api: hubInfo.value?.api)
+    }
+
+    /// The joint snooze that holds the joint alarms of `type` silent, while it has not ended.
+    func jointSnooze(for type: AlarmType, now: Date = Date()) -> JointSnooze? {
+        guard isConnected else { return nil }
+        return Self.jointSnooze(for: type, in: jointSnoozes.value, now: now)
+    }
+
+    static func jointSnooze(for type: AlarmType, in snoozes: [JointSnooze], now: Date) -> JointSnooze? {
+        snoozes.first { $0.type == type.rawValue && $0.until > now }
+    }
+
+    /// When the alarm's snooze ends: its own, or for a joint alarm the joint snooze of its type,
+    /// whichever ends later. Nil while neither holds.
+    func snoozedUntil(_ alarm: Alarm, now: Date = Date()) -> Date? {
+        Self.snoozedUntil(alarm, joint: alarm.joint ? jointSnooze(for: alarm.type, now: now) : nil, now: now)
+    }
+
+    static func snoozedUntil(_ alarm: Alarm, joint: JointSnooze?, now: Date) -> Date? {
+        let own = alarm.snoozedUntil.flatMap { $0 > now ? $0 : nil }
+        let shared = alarm.joint ? joint.flatMap { $0.until > now ? $0.until : nil } : nil
+        return [own, shared].compactMap { $0 }.max()
     }
 
     /// In Hub mode this phone registers with the hub for the key an admin shares: it
@@ -456,6 +498,8 @@ final class HubClient {
     let hubProblems = StorageValue<[String]>(key: "hubConfirmationProblems", defaultValue: [])
     /// What the hub reported about itself in its last status, while connected.
     let hubInfo = StorageValue<Status.Hub?>(key: "hubInfo", defaultValue: nil)
+    /// The patient's joint snoozes as the hub last reported them, while connected.
+    let jointSnoozes = StorageValue<[JointSnooze]>(key: "hubJointSnoozes", defaultValue: [])
     private let sentKeyFingerprint = StorageValue<String>(key: "hubSentKeyFingerprint", defaultValue: "")
 
     /// The stored values that change what the hub builds for this device
@@ -1201,6 +1245,7 @@ final class HubClient {
         shareHubURL()
         setConfirmed(false, problems: [])
         hubInfo.value = nil
+        jointSnoozes.value = []
         role.value = .admin
         joinedWithInvite.value = false
         apnsKeyShared.value = false
@@ -1331,6 +1376,8 @@ final class HubClient {
     /// the in-app snooze acts on it; an adopted alarm the hub no longer sounds is let go.
     @MainActor private func record(_ status: Status) {
         if hubInfo.value != status.hub { hubInfo.value = status.hub }
+        let joint = status.patient.jointSnoozes ?? []
+        if jointSnoozes.value != joint { jointSnoozes.value = joint }
         role.value = Self.role(reported: status.device.role, joinedWithInvite: joinedWithInvite.value)
         let keyBecameShared = !apnsKeyShared.value && status.device.apnsKeyShared == true
         apnsKeyShared.value = status.device.apnsKeyShared == true
