@@ -7,14 +7,9 @@ import WidgetKit
 @main
 struct LoopFollowWatchWidgets: WidgetBundle {
     var body: some Widget {
-        // The same BG complication (same kind); on watchOS 26 and later LF Hub's pushes reload it too.
-        // Two `if`s, since the bundle's builder takes no `else`.
-        if #available(watchOS 26.0, *) {
-            PushedGlucoseComplication()
-        }
-        if #unavailable(watchOS 26.0) {
-            GlucoseComplication()
-        }
+        // The BG complication (same kind as before), also reloaded by LF Hub's pushes. The widget bundle's
+        // builder takes no `if #available`, so the watch app needs watchOS 26.
+        PushedGlucoseComplication()
     }
 }
 
