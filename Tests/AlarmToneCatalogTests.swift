@@ -80,4 +80,12 @@ struct AlarmToneCatalogTests {
         alarm.belowBG = 54
         #expect(AlarmToneCatalog.occasion(for: alarm) == .urgentLow)
     }
+
+    @Test("a Trio sound keeps its set and level in another occasion")
+    func counterpart() {
+        #expect(AlarmToneCatalog.counterpart(of: .builtin("acoustic_lg_harsh"), in: .urgentLow) == .builtin("acoustic_ulg_harsh"))
+        #expect(AlarmToneCatalog.counterpart(of: .builtin("voice_ulg_bryce"), in: .low) == .builtin("voice_lg_bryce"))
+        #expect(AlarmToneCatalog.counterpart(of: .builtin("electronic_lg_mild"), in: .low) == .builtin("electronic_lg_mild"))
+        #expect(AlarmToneCatalog.counterpart(of: .indeed, in: .urgentLow) == nil)
+    }
 }

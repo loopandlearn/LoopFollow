@@ -179,6 +179,17 @@ enum AlarmToneCatalog {
         return occasion(for: alarm.type)
     }
 
+    /// The same set and level among another occasion's sets, so "Acoustic · Harsh" stays
+    /// "Acoustic · Harsh". Nil when the sound is not a Trio sound.
+    static func counterpart(of sound: SoundFile, in occasion: Occasion) -> SoundFile? {
+        guard let entry = entry(for: sound), let option = entry.option(for: sound) else { return nil }
+        let set = entry.id.prefix { $0 != "." }
+        return entries(for: occasion)
+            .first { $0.id == "\(set).\(occasion.rawValue)" }?
+            .options.first { $0.id == option.id }?
+            .sound
+    }
+
     /// "Acoustic · Medium", or nil when the sound is not a Trio sound.
     static func displayName(for sound: SoundFile) -> String? {
         guard let entry = entry(for: sound), let option = entry.option(for: sound) else { return nil }

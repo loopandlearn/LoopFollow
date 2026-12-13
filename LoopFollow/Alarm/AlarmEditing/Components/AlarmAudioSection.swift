@@ -68,6 +68,16 @@ struct AlarmAudioSection: View {
                 Text("In LF Hub mode, the alarm repeats its sound without a delay between sounds.")
             }
         }
+        // A Low BG alarm moved across the urgent low level is offered the other sets, so a
+        // Trio sound moves to the same set and level there.
+        .onChange(of: alarm.belowBG) { _ in
+            let occasion = AlarmToneCatalog.occasion(for: alarm)
+            if let match = AlarmToneCatalog.counterpart(of: alarm.soundFile, in: occasion),
+               match != alarm.soundFile
+            {
+                alarm.soundFile = match
+            }
+        }
         .onChange(of: alarm.activeOption) { newActive in
             let playAllowed = PlaySoundOption.allowed(for: newActive)
             if !playAllowed.contains(alarm.playSoundOption) {
