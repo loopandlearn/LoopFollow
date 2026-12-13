@@ -1136,12 +1136,34 @@ final class HubClient {
         try await handled()
     }
 
+    /// Snoozes a joint alarm for everyone until `until`, or acknowledges it for everyone (nil): the
+    /// hub silences the joint alarms of its type on every phone. The alarms go first, so the hub
+    /// knows the alarm is joint; the status read afterwards shows the joint snooze.
+    func snoozeForEveryone(_ alarmID: UUID, until: Date?) {
+        guard isHubMode else { return }
+        LogManager.shared.log(category: .hub, message: "Joint alarm \(alarmID) \(until == nil ? "acknowledged" : "snoozed") for everyone here, reporting to the hub")
+        let body: [String: Any] = ["until": until.map { Self.timestampFormatter.string(from: $0) } ?? NSNull()]
+        uploadSoon { client in
+            try await client.uploadAlarms()
+            _ = try await client.send("POST", "/v1/device/alarm/\(alarmID.uuidString)/jointsnooze", body: body)
+            LogManager.shared.log(category: .hub, message: "Joint alarm \(alarmID) reported to the hub for everyone")
+            await client.refreshStatus()
+        }
+    }
+
     /// Ends the joint snooze of the alarm's type on every phone. The alarm must be one the hub has.
     func endJointSnooze(_ alarmID: UUID) async throws {
         _ = try await send("DELETE", "/v1/device/alarm/\(alarmID.uuidString)/jointsnooze")
         LogManager.shared.log(category: .hub, message: "Joint snooze ended for everyone from alarm \(alarmID)")
         await refreshStatus()
     }
+
+    /// Writes a time for the hub, as ISO 8601 with its offset.
+    static let timestampFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
 
     /// The alarm the hub is sounding that is the current alarm here, if any.
     @MainActor private var adoptedAlarm: UUID?

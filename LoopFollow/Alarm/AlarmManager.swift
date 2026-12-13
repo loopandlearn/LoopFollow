@@ -199,16 +199,24 @@ class AlarmManager {
         }
     }
 
-    func performSnooze(_ snoozeUnits: Int? = nil) {
+    /// Snoozes the sounding alarm for `snoozeUnits` (its own snooze when nil), or acknowledges it
+    /// when that is 0, on this phone. With `forEveryone`, a joint alarm is snoozed or acknowledged
+    /// on every phone too: LF Hub does it for the joint alarms of its type.
+    func performSnooze(_ snoozeUnits: Int? = nil, forEveryone: Bool = false) {
         guard let alarmID = Observable.shared.currentAlarm.value else { return }
         var alarms = Storage.shared.alarms.value
         if let idx = alarms.firstIndex(where: { $0.id == alarmID }) {
             let alarm = alarms[idx]
             let units = snoozeUnits ?? alarm.snoozeDuration
+            var snoozedUntil: Date?
             if units > 0 {
                 let snoozeSeconds = Double(units) * alarm.type.snoozeTimeUnit.seconds
-                alarms[idx].snoozedUntil = Date().addingTimeInterval(snoozeSeconds)
+                snoozedUntil = Date().addingTimeInterval(snoozeSeconds)
+                alarms[idx].snoozedUntil = snoozedUntil
                 Storage.shared.alarms.value = alarms
+            }
+            if forEveryone, alarm.joint {
+                HubClient.shared.snoozeForEveryone(alarmID, until: snoozedUntil)
             }
             Observable.shared.alarmSoundPlaying.value = false
             stopAlarm(reportToHub: true)

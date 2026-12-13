@@ -40,7 +40,19 @@ final class SnoozerViewModel: ObservableObject {
         }
     }
 
+    /// The sounding alarm is joint and the hub offers joint alarms, so holding Snooze snoozes it on every phone.
+    var isJoint: Bool {
+        guard let alarm = activeAlarm, alarm.joint else { return false }
+        return HubClient.shared.canBeJoint(alarm.type)
+    }
+
+    /// Snoozes the alarm on this phone (a joint one on this phone only).
     func snoozeTapped() {
         AlarmManager.shared.performSnooze(snoozeUnits)
+    }
+
+    /// Snoozes a joint alarm on every phone.
+    func snoozeForEveryone() {
+        AlarmManager.shared.performSnooze(snoozeUnits, forEveryone: true)
     }
 }

@@ -137,17 +137,14 @@ struct SnoozerView: View {
                             .padding(.horizontal, 24)
                         }
 
-                        // Snooze button anchored to tab bar edge (bottom of VStack)
-                        Button(action: vm.snoozeTapped) {
-                            Text(vm.snoozeUnits == 0 ? "Acknowledge" : "Snooze")
-                                .font(.system(size: 30, weight: .bold))
-                                .frame(maxWidth: .infinity, minHeight: 60)
-                                .background(Color.orange)
-                                .foregroundColor(.white)
-                                .clipShape(Capsule())
-                        }
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 20)
+                        // Snooze button anchored to tab bar edge (bottom of VStack). On a joint
+                        // alarm a tap snoozes this phone and holding it snoozes every phone.
+                        SnoozeButton(acknowledges: vm.snoozeUnits == 0,
+                                     joint: vm.isJoint,
+                                     tap: vm.snoozeTapped,
+                                     hold: vm.snoozeForEveryone)
+                            .padding(.horizontal, 24)
+                            .padding(.bottom, 20)
                     }
                     .background(.ultraThinMaterial)
                     .cornerRadius(20, corners: [.topLeft, .topRight])
@@ -689,5 +686,99 @@ private struct RoundedCorner: Shape {
             cornerRadii: CGSize(width: radius, height: radius)
         )
         return Path(path.cgPath)
+    }
+}
+
+/// The alarm's snooze button. For a joint alarm a tap snoozes this phone only, and holding it
+/// fills the button and then snoozes every phone.
+private struct SnoozeButton: View {
+    let acknowledges: Bool
+    let joint: Bool
+    let tap: () -> Void
+    let hold: () -> Void
+
+    private var everyoneTitle: String {
+        acknowledges ? "Acknowledge for Everyone" : "Snooze for Everyone"
+    }
+
+    var body: some View {
+        if joint {
+            VStack(spacing: 8) {
+                HoldButton(tap: tap, hold: hold) { label }
+                    .accessibilityHint(acknowledges ? "Acknowledges on this phone only." : "Snoozes on this phone only.")
+                    .accessibilityAction(named: everyoneTitle, hold)
+                Text(acknowledges ? "This phone only. Hold to acknowledge on every phone."
+                    : "This phone only. Hold to snooze on every phone.")
+                    .font(.footnote)
+                    .foregroundColor(.white.opacity(0.75))
+                    .accessibilityHidden(true)
+            }
+        } else {
+            Button(action: tap) { label }
+        }
+    }
+
+    private var label: some View {
+        Text(acknowledges ? "Acknowledge" : "Snooze")
+            .font(.system(size: 30, weight: .bold))
+            .frame(maxWidth: .infinity, minHeight: 60)
+            .background(Color.orange)
+            .foregroundColor(.white)
+            .clipShape(Capsule())
+    }
+}
+
+/// A capsule button that can be held: a tap is `tap`, and holding it down fills the button and
+/// then calls `hold` instead. The tap is the button's own action, so it works as any button's does.
+private struct HoldButton<Label: View>: View {
+    let tap: () -> Void
+    let hold: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    /// The current press completed a hold: its release is not a tap.
+    @State private var held = false
+
+    static var duration: Double { 0.8 }
+
+    var body: some View {
+        Button {
+            if held {
+                held = false
+            } else {
+                tap()
+            }
+        } label: {
+            label()
+        }
+        .buttonStyle(HoldFillStyle(duration: Self.duration))
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: Self.duration)
+                .onChanged { _ in held = false }
+                .onEnded { _ in
+                    held = true
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    hold()
+                }
+        )
+    }
+}
+
+/// Fills the capsule from the left while it is pressed, over the time a hold takes.
+private struct HoldFillStyle: ButtonStyle {
+    let duration: Double
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .overlay(alignment: .leading) {
+                GeometryReader { geo in
+                    Color.white.opacity(0.28)
+                        .frame(width: configuration.isPressed ? geo.size.width : 0)
+                        .animation(configuration.isPressed ? .linear(duration: duration) : .easeOut(duration: 0.15),
+                                   value: configuration.isPressed)
+                }
+                .allowsHitTesting(false)
+            }
+            .clipShape(Capsule())
+            .contentShape(Capsule())
     }
 }
