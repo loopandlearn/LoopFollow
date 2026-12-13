@@ -79,11 +79,19 @@ enum LoopFollowStats {
         } catch {
             LogManager.shared.log(category: .nightscout, message: "Statistics report, error fetching basal schedule history: \(error.localizedDescription)")
         }
+        // The header names the looping app, its pump and CGM and its loop mode, as far as the
+        // site has them; without them it names LoopFollow.
+        var device: NightscoutDeviceInfo?
+        do {
+            device = try await site.deviceInfo(now: now)
+        } catch {
+            LogManager.shared.log(category: .nightscout, message: "Statistics report, error fetching device status: \(error.localizedDescription)")
+        }
         let options = ReportOptions(
             basalSchedule: profile?.basalSchedule,
             basalScheduleHistory: history,
             therapySettings: profile?.therapySettings,
-            metadata: ReportMetadata(appName: "LoopFollow", appVersion: info.appVersion)
+            metadata: (device ?? NightscoutDeviceInfo()).metadata(follower: "LoopFollow", followerVersion: info.appVersion)
         )
         return try await AIDReport.generate(definition, from: source, options: options, now: now)
     }
