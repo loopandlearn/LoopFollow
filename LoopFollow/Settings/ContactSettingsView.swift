@@ -6,6 +6,7 @@ import SwiftUI
 
 struct ContactSettingsView: View {
     @ObservedObject var viewModel: ContactSettingsViewModel
+    @ObservedObject private var showTime = Storage.shared.contactShowTime
 
     @State private var showAlert: Bool = false
     @State private var alertTitle: String = ""
@@ -39,6 +40,14 @@ struct ContactSettingsView: View {
                             requestContactAccess()
                         }
                     }
+
+                if HubClient.shared.isHubMode, HubClient.shared.offers("contactImage"), viewModel.contactEnabled {
+                    Toggle("Show Reading Time", isOn: $showTime.value)
+                        .toggleStyle(SwitchToggleStyle())
+                    Text("The time of the reading under the BG value, so the watch face shows whether it is current.")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
             }
 
             if viewModel.contactEnabled {

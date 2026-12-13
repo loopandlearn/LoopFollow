@@ -39,7 +39,8 @@ enum HubModeLimits {
             delta: Storage.shared.contactDelta.value,
             deltaTarget: Storage.shared.contactDeltaTarget.value,
             iob: Storage.shared.contactIOB.value,
-            iobTarget: Storage.shared.contactIOBTarget.value
+            iobTarget: Storage.shared.contactIOBTarget.value,
+            showTime: Storage.shared.contactShowTime.value
         ))
     }
 

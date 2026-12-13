@@ -26,6 +26,8 @@ enum HubContactImage {
         var deltaTarget: ContactType
         var iob: ContactIncludeOption
         var iobTarget: ContactType
+        /// The reading's time under the BG value, so the watch face shows how old it is.
+        var showTime: Bool = false
     }
 
     /// The values the hub sends: the newest reading and the one before it in mg/dL, the
@@ -35,6 +37,8 @@ enum HubContactImage {
         let previousMgdl: Int?
         let direction: String?
         let iob: Double?
+        /// When the reading was taken; the push's arrival without it.
+        let at: Date
 
         init?(_ payload: [String: Any]) {
             guard let mgdl = (payload["mgdl"] as? NSNumber)?.intValue else { return nil }
@@ -42,6 +46,7 @@ enum HubContactImage {
             previousMgdl = (payload["previous"] as? NSNumber)?.intValue
             direction = payload["direction"] as? String
             iob = (payload["iob"] as? NSNumber)?.doubleValue
+            at = (payload["at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } ?? Date()
         }
     }
 
@@ -74,6 +79,8 @@ enum HubContactImage {
         let trend: String
         let delta: String
         let iob: String
+        /// The reading's time, as the phone shows times (12 or 24 hours).
+        let time: String
     }
 
     /// BGData's bgText, directionText and deltaText and InsulinMetric's IOB, from the hub's values.
@@ -94,7 +101,11 @@ enum HubContactImage {
         let iob = reading.iob.map { value in
             number(value, maxFractionDigits: abs(value) >= 10 ? 0 : 1, minFractionDigits: 0, locale: locale)
         } ?? "--"
-        return Texts(bg: bg, trend: arrow(reading.direction), delta: delta, iob: iob)
+        let timeFormatter = DateFormatter()
+        timeFormatter.locale = locale
+        timeFormatter.dateStyle = .none
+        timeFormatter.timeStyle = .short
+        return Texts(bg: bg, trend: arrow(reading.direction), delta: delta, iob: iob, time: timeFormatter.string(from: reading.at))
     }
 
     /// Localizer.toDisplayUnits.
@@ -200,6 +211,7 @@ enum HubContactImage {
         if config.trend == .include, config.trendTarget == type { extras.append(texts.trend) }
         if config.delta == .include, config.deltaTarget == type { extras.append(texts.delta) }
         if config.iob == .include, config.iobTarget == type { extras.append(texts.iob) }
+        if config.showTime, type == .BG { extras.append(texts.time) }
 
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
@@ -223,8 +235,15 @@ enum HubContactImage {
             ])
             if !extras.isEmpty {
                 let extraRect = CGRect(x: 0, y: size.height / 2 + 6, width: size.width, height: size.height / 2 - 20)
-                extras.joined(separator: " ").draw(in: extraRect, withAttributes: [
-                    .font: UIFont.systemFont(ofSize: extraFontSize),
+                let line = extras.joined(separator: " ")
+                // narrower when the line would not fit, e.g. with the time in 12-hour form
+                var font = UIFont.systemFont(ofSize: extraFontSize)
+                let width = (line as NSString).size(withAttributes: [.font: font]).width
+                if width > size.width - 20 {
+                    font = UIFont.systemFont(ofSize: max(24, extraFontSize * (size.width - 20) / width))
+                }
+                line.draw(in: extraRect, withAttributes: [
+                    .font: font,
                     .foregroundColor: textColor,
                     .paragraphStyle: paragraph,
                 ])
