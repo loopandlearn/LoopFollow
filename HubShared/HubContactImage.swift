@@ -216,12 +216,13 @@ enum HubContactImage {
         paragraph.alignment = .center
         // With the reading's time: the BG, the included values and the time each on a line of their own
         if config.showTime, type == .BG {
-            var lines = [(text: primary, size: CGFloat(extras.isEmpty ? 150 : 120), bold: true)]
+            var lines = [(text: primary, size: CGFloat(extras.isEmpty ? 128 : 102), bold: true)]
             if !extras.isEmpty { lines.append((extras.joined(separator: " "), 72, false)) }
             lines.append((texts.time, extras.isEmpty ? 70 : 58, false))
             return stacked(lines, size: size, background: background, color: textColor, paragraph: paragraph)
         }
-        let maxFontSize: CGFloat = extras.count >= 2 ? 140 : (extras.isEmpty ? 200 : 160)
+        // the BG a little smaller than ContactImageUpdater draws it (140, 200, 160)
+        let maxFontSize: CGFloat = extras.count >= 2 ? 120 : (extras.isEmpty ? 170 : 136)
         let extraFontSize: CGFloat = extras.count >= 2 ? 60 : 90
         let fontSize = max(40, maxFontSize - CGFloat(primary.count * 15))
         let yOffset: CGFloat = 48
