@@ -6,5 +6,9 @@
 	<array>
 		<string>group.com.$(unique_id).LoopFollow$(app_suffix)</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.$(unique_id).LoopFollow$(app_suffix).watchkitapp</string>
+	</array>
 </dict>
 </plist>
