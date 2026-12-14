@@ -165,11 +165,25 @@ final class HubClient {
             let activeAlarm: ActiveAlarm?
             let liveActivity: LiveActivity
             let settings: Settings?
+            /// Absent on a hub without iCloud writing.
+            let icloud: ICloud?
+        }
+
+        /// The device's iCloud writing as the hub sums it up, without the account.
+        struct ICloud: Codable, Equatable {
+            let configured: Bool
+            /// See `HubClient.ICloudStatus.status`; nil when not configured.
+            let status: String?
+            let lastWriteOkAt: Date?
         }
 
         /// What the hub drives for the device.
         struct Settings: Decodable {
             let alarms: Bool?
+            /// The hub writes the contact images; absent on a hub without them.
+            let contact: Bool?
+            /// The hub writes the calendar event; absent on a hub without it.
+            let calendar: Bool?
         }
 
         struct ActiveAlarm: Decodable {
@@ -221,11 +235,56 @@ final class HubClient {
         let live: Live
     }
 
+    /// The device's iCloud writing at the hub (`GET /v1/device/icloud`). It never
+    /// carries the Apple ID or the password.
+    struct ICloudStatus: Decodable, Equatable {
+        struct Card: Decodable, Equatable {
+            /// BG, Trend, Delta or IOB.
+            let type: String
+            /// ok, created, ambiguous, missing, noName or error.
+            let state: String
+            let matches: Int
+            /// Copies of the contact the hub removed since the credentials were set.
+            let removedDuplicates: Int
+        }
+
+        struct Contact: Decodable, Equatable {
+            let cards: [Card]
+        }
+
+        struct CalendarStatus: Decodable, Equatable {
+            /// ok, off, notFound, ambiguous or notICloud.
+            let state: String
+            let matches: Int
+        }
+
+        let configured: Bool
+        /// ok, pending, unauthorized, throttled, unreachable, needsPassword or noTimeZone;
+        /// nil when not configured.
+        let status: String?
+        let statusAt: Date?
+        let lastWriteOkAt: Date?
+        let failingSince: Date?
+        let contact: Contact?
+        /// Absent on a hub without the calendar event, and while it is not set up.
+        var calendar: CalendarStatus? = nil
+
+        var summary: Status.ICloud {
+            Status.ICloud(configured: configured, status: status, lastWriteOkAt: lastWriteOkAt)
+        }
+    }
+
     /// The API version this app speaks.
     static let api = 1
-    /// What this app supports, reported to the hub: delivery receipts for alarm pushes, and
-    /// speaking the hub's Speak BG pushes.
-    static let features = ["receipts", "speak"]
+    /// What this app supports, reported to the hub: delivery receipts for alarm pushes,
+    /// speaking the hub's Speak BG pushes, and the contact images and calendar event the
+    /// hub writes to iCloud.
+    static let features = ["receipts", "speak", icloudContactFeature, icloudCalendarFeature]
+    /// The hub writes the contact images to the device's iCloud while the app is in Hub mode.
+    static let icloudContactFeature = "icloudContact"
+    /// The hub writes the calendar event to the device's iCloud while the app is in Hub mode.
+    static let icloudCalendarFeature = "icloudCalendar"
+    static let icloudFeatures = [icloudContactFeature, icloudCalendarFeature]
     /// What the hub must provide before this app lets it deliver the alarms.
     static let requiredHubFeatures = ["receipts"]
 
@@ -336,6 +395,64 @@ final class HubClient {
     /// The connected hub reported the feature in its last status.
     func offers(_ feature: String) -> Bool {
         isConnected && hubInfo.value?.features.contains(feature) == true
+    }
+
+    /// The hub's summary of this device's iCloud writing, as last known.
+    let icloud = StorageValue<Status.ICloud?>(key: "hubICloud", defaultValue: nil)
+    /// The hub's settings for this device had it write the contact images, in its last status.
+    let hubContactConfirmed = StorageValue<Bool>(key: "hubContactConfirmed", defaultValue: false)
+    /// The hub's settings for this device had it write the calendar event, in its last status.
+    let hubCalendarConfirmed = StorageValue<Bool>(key: "hubCalendarConfirmed", defaultValue: false)
+
+    /// iCloud statuses in which the hub has stopped writing until the user acts.
+    static let icloudStoppedStatuses: Set<String> = ["unauthorized", "needsPassword"]
+
+    /// In Hub mode the hub writes the contact images: it offers them, holds this device's
+    /// iCloud account, can still use it, and confirmed the contact setting. While the
+    /// settings are on their way to the hub they count as confirmed.
+    var hubHandlesContact: Bool {
+        Self.hubHandlesContact(hubMode: isHubMode, offersContact: offers(Self.icloudContactFeature),
+                               icloud: icloud.value, contactConfirmed: hubContactConfirmed.value,
+                               settingsPending: hubSettingsPending.value)
+    }
+
+    static func hubHandlesContact(hubMode: Bool, offersContact: Bool, icloud: Status.ICloud?,
+                                  contactConfirmed: Bool, settingsPending: Bool) -> Bool
+    {
+        hubHandlesPart(hubMode: hubMode, offered: offersContact, icloud: icloud, confirmed: contactConfirmed,
+                       settingsPending: settingsPending)
+    }
+
+    /// In Hub mode the hub writes the calendar event, under the same conditions as the
+    /// contact images.
+    var hubHandlesCalendar: Bool {
+        Self.hubHandlesCalendar(hubMode: isHubMode, offersCalendar: offers(Self.icloudCalendarFeature),
+                                icloud: icloud.value, calendarConfirmed: hubCalendarConfirmed.value,
+                                settingsPending: hubSettingsPending.value)
+    }
+
+    static func hubHandlesCalendar(hubMode: Bool, offersCalendar: Bool, icloud: Status.ICloud?,
+                                   calendarConfirmed: Bool, settingsPending: Bool) -> Bool
+    {
+        hubHandlesPart(hubMode: hubMode, offered: offersCalendar, icloud: icloud, confirmed: calendarConfirmed,
+                       settingsPending: settingsPending)
+    }
+
+    private static func hubHandlesPart(hubMode: Bool, offered: Bool, icloud: Status.ICloud?, confirmed: Bool,
+                                       settingsPending: Bool) -> Bool
+    {
+        guard hubMode, offered, let icloud, icloud.configured else { return false }
+        if let status = icloud.status, icloudStoppedStatuses.contains(status) { return false }
+        return confirmed || settingsPending
+    }
+
+    /// The iCloud summary to keep after a status reported `reported`, and whether to read
+    /// the iCloud status before believing it. A status without the summary leaves the last
+    /// known one; an account that seems gone is checked with the hub first.
+    static func icloudSummary(stored: Status.ICloud?, reported: Status.ICloud?) -> (value: Status.ICloud?, verify: Bool) {
+        guard let reported else { return (stored, false) }
+        if stored?.configured == true, !reported.configured { return (stored, true) }
+        return (reported, false)
     }
 
     /// In Hub mode this phone registers with the hub for the key an admin shares: it
@@ -469,6 +586,10 @@ final class HubClient {
             storage.persistentNotification, storage.speakBG, storage.speakBGAlways, storage.speakLowBG,
             storage.speakProactiveLowBG, storage.speakHighBG, storage.speakFastDropDelta, storage.speakLowBGLimit,
             storage.speakHighBGLimit, storage.speakLanguage,
+            storage.contactTrend, storage.contactDelta, storage.contactIOB, storage.contactTrendTarget,
+            storage.contactDeltaTarget, storage.contactIOBTarget, storage.contactBackgroundColor,
+            storage.contactTextColor, storage.contactColorMode, storage.highLine, storage.lowLine,
+            storage.watchLine1, storage.watchLine2,
         ]
     }
 
@@ -500,8 +621,8 @@ final class HubClient {
 
     /// Uploads the alarms whenever they change (a snooze edits them too), the
     /// client settings whenever one of them or the time zone or locale changes, what
-    /// the hub drives whenever the badge or Live Activity setting changes, and a change
-    /// of Hub mode the hub has not taken yet. The data sources follow `HubSourceSync`.
+    /// the hub drives whenever the badge, Live Activity, contact or calendar setting changes,
+    /// and a change of Hub mode the hub has not taken yet. The data sources follow `HubSourceSync`.
     func observeChanges() {
         guard !uploadsObserved else { return }
         uploadsObserved = true
@@ -539,8 +660,11 @@ final class HubClient {
             .store(in: &cancellables)
 
         Storage.shared.appBadge.$value.map { _ in () }
-            .merge(with: Storage.shared.laEnabled.$value.map { _ in () })
-            .dropFirst(2)
+            .merge(with: Storage.shared.laEnabled.$value.map { _ in () },
+                   Storage.shared.contactEnabled.$value.map { _ in () },
+                   Storage.shared.writeCalendarEvent.$value.map { _ in () },
+                   Storage.shared.calendarIdentifier.$value.map { _ in () })
+            .dropFirst(5)
             .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
             .sink { [weak self] in
                 guard let self, isHubMode else { return }
@@ -736,14 +860,30 @@ final class HubClient {
             }
             return object
         }
+        let hubSettings = adoption == .replaced ? try await status().device.settings : nil
         await MainActor.run {
             if let export { Self.apply(export, keepSnoozes: adoption == .replaced) }
             if let values { Self.applyClientSettings(values) }
+            if Self.adoptsContact(adoption, hubContact: hubSettings?.contact) { Storage.shared.contactEnabled.value = true }
+            if Self.adoptsCalendar(adoption, hubCalendar: hubSettings?.calendar) {
+                Storage.shared.writeCalendarEvent.value = true
+            }
             adoptionPending.value = .none
             NotificationCenter.default.post(name: NSNotification.Name("refresh"), object: nil)
         }
         LogManager.shared.log(category: .hub, message: "Took \(export?.alarms.count ?? 0) alarms"
             + (values == nil ? "" : " and the client settings") + " from the hub")
+    }
+
+    /// A phone that replaces a device whose contact images the hub wrote keeps them on.
+    static func adoptsContact(_ adoption: Adoption, hubContact: Bool?) -> Bool {
+        adoption == .replaced && hubContact == true
+    }
+
+    /// A phone that replaces a device whose calendar event the hub wrote keeps Save BG to
+    /// Calendar on. The calendar itself is picked again on the new phone.
+    static func adoptsCalendar(_ adoption: Adoption, hubCalendar: Bool?) -> Bool {
+        adoption == .replaced && hubCalendar == true
     }
 
     /// Replaces this app's alarms and alarm configuration with the export's. A copy
@@ -829,6 +969,73 @@ final class HubClient {
         _ = try await send("PUT", "/v1/patient/source", body: body)
     }
 
+    /// How long the iCloud calls may take: the hub checks the credentials with Apple, and
+    /// before letting an account go it writes the old-reading image, for up to 20 seconds.
+    static let icloudTimeout: TimeInterval = 45
+
+    /// This device's iCloud writing at the hub.
+    func icloudStatus() async throws -> ICloudStatus {
+        let status = try Self.decoder.decode(ICloudStatus.self, from: await send("GET", "/v1/device/icloud"))
+        await recordICloud(status)
+        return status
+    }
+
+    /// Gives the hub this device's Apple ID and app-specific password once Apple accepts
+    /// them. Neither is logged or kept on the phone.
+    func setICloud(appleId: String, appPassword: String) async throws -> ICloudStatus {
+        let data = try await send("PUT", "/v1/device/icloud",
+                                  body: ["appleId": appleId, "appPassword": appPassword],
+                                  timeout: Self.icloudTimeout)
+        let status = try Self.decoder.decode(ICloudStatus.self, from: data)
+        await recordICloud(status)
+        LogManager.shared.log(category: .hub, message: "iCloud account set at the hub")
+        return status
+    }
+
+    /// Has the hub write the old-reading image and then forget this device's iCloud account.
+    func removeICloud() async throws {
+        _ = try await send("DELETE", "/v1/device/icloud", timeout: Self.icloudTimeout)
+        await recordICloud(nil)
+        LogManager.shared.log(category: .hub, message: "iCloud account removed at the hub")
+    }
+
+    @MainActor private func recordICloud(_ status: ICloudStatus?) {
+        let summary = status?.summary ?? Status.ICloud(configured: false, status: nil, lastWriteOkAt: nil)
+        if icloud.value != summary { icloud.value = summary }
+    }
+
+    /// A failed iCloud call in plain words for the user.
+    static func icloudMessage(for error: Error) -> String {
+        guard case let HubError.http(code, detail) = error else { return userMessage(for: error) }
+        switch code {
+        case 400:
+            return "Check the Apple ID and the password. The Apple ID is the email address you sign in to Apple with. An app-specific password has 16 letters, like abcd-efgh-ijkl-mnop."
+        case 422:
+            return "Apple did not accept this Apple ID and app-specific password. Check that the Apple ID is right and that you entered an app-specific password, not your normal Apple password."
+        case 429:
+            return detail.contains("hour")
+                ? "Too many tries on this LF Hub. Wait an hour and try again."
+                : "Too many tries. Wait 10 minutes and try again."
+        case 502:
+            return "LF Hub could not reach iCloud. Nothing was saved. Try again in a few minutes."
+        default:
+            return userMessage(for: error)
+        }
+    }
+
+    /// Text the hub accepts as an Apple ID: an email address of at most 254 characters.
+    static func isAppleID(_ text: String) -> Bool {
+        let parts = text.split(separator: "@", omittingEmptySubsequences: false)
+        return text.count <= 254 && parts.count == 2 && parts.allSatisfy { !$0.isEmpty }
+            && !text.contains(where: { $0.isWhitespace || $0 == ":" || $0.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) } })
+    }
+
+    /// Text the hub accepts as an app-specific password: four groups of four letters,
+    /// with or without dashes between them.
+    static func isAppPassword(_ text: String) -> Bool {
+        text.range(of: "^[A-Za-z]{4}-?[A-Za-z]{4}-?[A-Za-z]{4}-?[A-Za-z]{4}$", options: .regularExpression) != nil
+    }
+
     /// Asks the hub to deliver a test alarm to this device with the first enabled alarm's sound.
     func sendTestAlarm(delaySeconds: Int = 0) async throws {
         let alarm = Storage.shared.alarms.value.first(where: \.isEnabled) ?? Storage.shared.alarms.value.first
@@ -876,13 +1083,18 @@ final class HubClient {
     }
 
     /// The stored JSON of each client setting, plus what the phone's locale
-    /// decides: the time zone, the decimal separator and the time format.
+    /// decides (the time zone, the decimal separator, the minus sign and the time format), the
+    /// names of the contacts the images go to, and the picked calendar's title and account.
     static func currentClientSettings() -> [String: Any] {
         var settings: [String: Any] = [
             "timeZone": TimeZone.current.identifier,
             "decimalSeparator": Locale.current.decimalSeparator ?? ".",
+            "minusSign": minusSign(),
             "timeFormat": DateFormatter.dateFormat(fromTemplate: "jmm", options: 0, locale: .current) ?? "HH:mm",
+            "contactNames": contactNames(),
         ]
+        let offersCalendar = HubClient.shared.offers(icloudCalendarFeature)
+        settings.merge(HubCalendar.clientSettings(HubCalendar.selected(), offersCalendar: offersCalendar)) { current, _ in current }
         for key in clientSettingKeys {
             guard let data = UserDefaults.standard.data(forKey: key),
                   let value = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
@@ -890,6 +1102,21 @@ final class HubClient {
             settings[key] = value
         }
         return settings
+    }
+
+    /// The minus sign the app's numbers carry (`Localizer.toDisplayUnits`) in this locale.
+    static func minusSign(locale: Locale = .current) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.locale = locale
+        return formatter.minusSign
+    }
+
+    /// The contact name for each contact type, as the app writes the images to it.
+    static func contactNames(displayName: String = Bundle.main.displayName) -> [String: String] {
+        Dictionary(uniqueKeysWithValues: ContactType.allCases.map {
+            ($0.rawValue, $0.contactName(displayName: displayName))
+        })
     }
 
     /// Sends the current activity's push token (empty when no activity runs, left out
@@ -1201,6 +1428,9 @@ final class HubClient {
         shareHubURL()
         setConfirmed(false, problems: [])
         hubInfo.value = nil
+        icloud.value = nil
+        hubContactConfirmed.value = false
+        hubCalendarConfirmed.value = false
         role.value = .admin
         joinedWithInvite.value = false
         apnsKeyShared.value = false
@@ -1302,17 +1532,64 @@ final class HubClient {
     @MainActor var postNotification: (UNNotificationRequest) -> Void = { UNUserNotificationCenter.current().add($0) }
 
     /// Tells the hub what it drives for this device and records its confirmation.
-    /// The badge and the Live Activity follow their settings in this app.
-    private func pushHubSettings() async throws {
-        _ = try await send("PUT", "/v1/device/settings", skipRepeat: true,
-                           body: ["badge": isHubMode && Storage.shared.appBadge.value,
-                                  "liveActivity": isHubMode && Storage.shared.laEnabled.value,
-                                  "alarms": isHubMode,
-                                  "unit": unit,
-                                  "appVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0",
-                                  "features": Self.features] as [String: Any])
+    /// The badge, the Live Activity, the contact images and the calendar event follow their
+    /// settings in this app.
+    func pushHubSettings() async throws {
+        var body = currentHubSettings()
+        while true {
+            do {
+                _ = try await send("PUT", "/v1/device/settings", skipRepeat: true, body: body)
+                break
+            } catch let HubError.http(400, detail) {
+                // A hub without an iCloud part refuses its key: the rest of the settings go
+                // without it.
+                guard let key = Self.refusedSettingKey(body: body, detail: detail) else { throw HubError.http(400, detail) }
+                LogManager.shared.log(category: .hub, message: "Hub refused the \(key) setting; sent without it")
+                body[key] = nil
+            }
+        }
         await MainActor.run { hubSettingsPending.value = false }
         try await confirm()
+    }
+
+    /// The settings only a hub with an iCloud part takes.
+    static let icloudSettingKeys = ["contact", "calendar"]
+
+    /// The iCloud setting in `body` that the hub's 400 names; nil when it names none.
+    static func refusedSettingKey(body: [String: Any], detail: String) -> String? {
+        icloudSettingKeys.first { body[$0] != nil && detail.contains("'\($0)'") }
+    }
+
+    private func currentHubSettings() -> [String: Any] {
+        let storage = Storage.shared
+        let offersCalendar = offers(Self.icloudCalendarFeature)
+        let calendar = offersCalendar && HubCalendar.hubWrites(hubMode: isHubMode,
+                                                               writeCalendarEvent: storage.writeCalendarEvent.value,
+                                                               selected: HubCalendar.selected())
+        return Self.hubSettings(hubMode: isHubMode, badge: storage.appBadge.value,
+                                liveActivity: storage.laEnabled.value,
+                                contact: storage.contactEnabled.value,
+                                offersContact: offers(Self.icloudContactFeature),
+                                calendar: calendar, offersCalendar: offersCalendar, unit: unit,
+                                appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0")
+    }
+
+    /// The body of `PUT /v1/device/settings`. `contact` and `calendar` go only to a hub that
+    /// offers the iCloud part: a hub without it answers the whole call with 400. `calendar`
+    /// is whether the hub writes the calendar event (`HubCalendar.hubWrites`).
+    static func hubSettings(hubMode: Bool, badge: Bool, liveActivity: Bool, contact: Bool, offersContact: Bool,
+                            calendar: Bool = false, offersCalendar: Bool = false,
+                            unit: String, appVersion: String) -> [String: Any]
+    {
+        var body: [String: Any] = ["badge": hubMode && badge,
+                                   "liveActivity": hubMode && liveActivity,
+                                   "alarms": hubMode,
+                                   "unit": unit,
+                                   "appVersion": appVersion,
+                                   "features": features]
+        if offersContact { body["contact"] = hubMode && contact }
+        if offersCalendar { body["calendar"] = hubMode && calendar }
+        return body
     }
 
     /// Reads the hub's view of this device and records whether it delivers the alarms.
@@ -1330,7 +1607,23 @@ final class HubClient {
     /// While it confirms, the alarm the hub is sounding becomes the current alarm, so
     /// the in-app snooze acts on it; an adopted alarm the hub no longer sounds is let go.
     @MainActor private func record(_ status: Status) {
+        let offeredParts = Self.icloudFeatures.map(offers)
         if hubInfo.value != status.hub { hubInfo.value = status.hub }
+        let summary = Self.icloudSummary(stored: icloud.value, reported: status.device.icloud)
+        if icloud.value != summary.value { icloud.value = summary.value }
+        if summary.verify { Task { _ = try? await self.icloudStatus() } }
+        let contactConfirmed = status.device.settings?.contact == true
+        if hubContactConfirmed.value != contactConfirmed { hubContactConfirmed.value = contactConfirmed }
+        let calendarConfirmed = status.device.settings?.calendar == true
+        if hubCalendarConfirmed.value != calendarConfirmed { hubCalendarConfirmed.value = calendarConfirmed }
+        // A hub that started or stopped offering an iCloud part hears its setting again,
+        // and the client settings that depend on it.
+        if offeredParts != Self.icloudFeatures.map(offers) {
+            hubSettingsPending.value = true
+            uploadSoon { try await $0.pushHubSettings() }
+            clientSettingsPending.value = true
+            uploadSoon { try await $0.uploadClientSettings() }
+        }
         role.value = Self.role(reported: status.device.role, joinedWithInvite: joinedWithInvite.value)
         let keyBecameShared = !apnsKeyShared.value && status.device.apnsKeyShared == true
         apnsKeyShared.value = status.device.apnsKeyShared == true
@@ -1552,21 +1845,22 @@ final class HubClient {
 
     /// The uploads that reached the hub lately, so the same upload made again right after
     /// (two syncs in a row, a snooze and its debounced upload) is not sent twice.
-    private let uploads = RecentUploads()
+    let uploads = RecentUploads()
 
     /// The response body of a call answered with 2xx; any other answer throws. With
     /// `skipRepeat` an upload the hub took within `RecentUploads.window` is not sent again,
     /// and answers an empty body.
     private func send(_ method: String, _ path: String, skipRepeat: Bool = false, body: Any? = nil,
                       rawBody: Data? = nil, baseURL: String = Storage.shared.hubURL.value,
-                      key: String? = HubClient.shared.deviceKey.value) async throws -> Data
+                      key: String? = HubClient.shared.deviceKey.value, timeout: TimeInterval = 15) async throws -> Data
     {
         let upload = skipRepeat ? RecentUploads.digest(body: body, rawBody: rawBody) : nil
         if let upload, uploads.isRepeat(path, upload, now: Date()) {
             LogManager.shared.log(category: .hub, message: "Hub upload \(path) skipped: the hub took the same just now", isDebug: true)
             return Data()
         }
-        let (data, code) = try await request(method, path, body: body, rawBody: rawBody, baseURL: baseURL, key: key)
+        let (data, code) = try await request(method, path, body: body, rawBody: rawBody, baseURL: baseURL, key: key,
+                                             timeout: timeout)
         guard (200 ..< 300).contains(code) else { throw Self.httpError(code, data) }
         if let upload { uploads.record(path, upload, now: Date()) }
         return data

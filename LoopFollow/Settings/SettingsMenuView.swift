@@ -59,6 +59,8 @@ enum SettingsRoute: Hashable, Identifiable {
     case nightscout, dexcom
     case backgroundRefresh
     case hub
+    /// LF Hub's access to this device's iCloud; reached from the LF Hub and Contact pages.
+    case hubICloud
     case general, graph
     case tabSettings
     case infoDisplay
@@ -91,6 +93,7 @@ enum SettingsRoute: Hashable, Identifiable {
         case .tabSettings: return "Tabs"
         case .backgroundRefresh: return "Background Refresh"
         case .hub: return "LF Hub"
+        case .hubICloud: return "iCloud for LF Hub"
         case .importExport: return "Import/Export"
         case .apn: return "APN"
         #if !targetEnvironment(macCatalyst)
@@ -116,6 +119,7 @@ enum SettingsRoute: Hashable, Identifiable {
         case .tabSettings: return "rectangle.3.group"
         case .backgroundRefresh: return "arrow.clockwise"
         case .hub: return "server.rack"
+        case .hubICloud: return "icloud"
         case .importExport: return "square.and.arrow.down"
         case .apn: return "bell.and.waves.left.and.right"
         #if !targetEnvironment(macCatalyst)
@@ -212,6 +216,7 @@ enum SettingsRoute: Hashable, Identifiable {
             ]
         case .hub: return [
                 SettingsLeaf("Send Test Alarm", ["alarm", "test"]),
+                SettingsLeaf("iCloud for LF Hub", ["icloud", "watch face", "contact", "calendar", "apple id", "app-specific password"]),
             ]
         case .importExport: return [
                 SettingsLeaf("Scan QR Code to Import Settings", ["qr"]),
@@ -272,7 +277,7 @@ enum SettingsRoute: Hashable, Identifiable {
                 SettingsLeaf("BG Update Delay", ["delay"]),
                 SettingsLeaf("Debug Log Level", ["logging"]),
             ]
-        case .tabSettings, .settings, .aggregatedStats: return []
+        case .tabSettings, .settings, .aggregatedStats, .hubICloud: return []
         }
     }
 
@@ -318,6 +323,7 @@ enum SettingsRoute: Hashable, Identifiable {
         case .dexcom: DexcomSettingsView(viewModel: .init())
         case .backgroundRefresh: BackgroundRefreshSettingsView(viewModel: .init())
         case .hub: HubSettingsView()
+        case .hubICloud: HubICloudSettingsView()
         case .general: GeneralSettingsView()
         case .graph: GraphSettingsView()
         case .tabSettings: TabCustomizationModal()
