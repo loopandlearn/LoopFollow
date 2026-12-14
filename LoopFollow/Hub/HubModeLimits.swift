@@ -9,13 +9,12 @@ import Foundation
 enum HubModeLimits {
     static let calendarNote = "Not available in LoopFollow Hub mode, where the app sleeps and would show old readings."
     static let contactNote = "Not available in LoopFollow Hub mode, where the app sleeps and would show old readings."
-    static let contactByHubNote = "In LoopFollow Hub mode the contact is redrawn with the hub's \"Latest BG\" notification at each new reading, so Persistent Notification (General settings) has to be on."
+    static let contactByHubNote = "In LoopFollow Hub mode the hub sends a quiet notification with each new reading, without sound or buzz, and the contact is redrawn from it. With Persistent Notification on (General settings), that notification comes with its sound instead."
 
     /// In Hub mode the notification service extension redraws the contact images with the
-    /// hub's "Latest BG" push, when the hub sends the values for it and the notification is on.
+    /// hub's "Latest BG" push, which the hub sends quietly for the contact alone.
     static var contactDrawnByHub: Bool {
-        HubClient.shared.isHubMode && HubClient.shared.offers("contactImage")
-            && Storage.shared.contactEnabled.value && Storage.shared.persistentNotification.value
+        HubClient.shared.isHubMode && HubClient.shared.offers("contactImage") && Storage.shared.contactEnabled.value
     }
 
     /// Shares the contact settings with the notification service extension while the hub draws
