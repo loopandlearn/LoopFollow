@@ -472,7 +472,7 @@ final class BGChartModel: ObservableObject {
                 value: $0.value,
                 sgv: Double($0.sgv),
                 label: dose,
-                pillText: "Bolus\n\(dose)U\n\(pillTimeString(for: Date(timeIntervalSince1970: $0.date)))",
+                pillText: "\($0.isExternal ? "External Insulin" : "Bolus")\n\(dose)U\n\(pillTimeString(for: Date(timeIntervalSince1970: $0.date)))",
                 detail: $0.detail
             )
         }
