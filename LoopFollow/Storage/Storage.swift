@@ -20,6 +20,8 @@ class Storage {
 
     var lfApnsKey = StorageValue<String>(key: "lfApnsKey", defaultValue: "")
     var lfKeyId = StorageValue<String>(key: "lfKeyId", defaultValue: "")
+
+    var hubURL = StorageValue<String>(key: "hubURL", defaultValue: "")
     var bundleId = StorageValue<String>(key: "bundleId", defaultValue: "")
     var user = StorageValue<String>(key: "user", defaultValue: "")
     /// Remote command types the AID app advertises in its Nightscout profile.
@@ -128,7 +130,13 @@ class Storage {
     // Live Activity
     var laEnabled = StorageValue<Bool>(key: "laEnabled", defaultValue: false)
     var laRenewBy = StorageValue<TimeInterval>(key: "laRenewBy", defaultValue: 0)
+    /// The activity `laRenewBy` belongs to.
+    var laBoundActivityId = StorageValue<String>(key: "laBoundActivityId", defaultValue: "")
     var laRenewalFailed = StorageValue<Bool>(key: "laRenewalFailed", defaultValue: false)
+    /// Version, build date and commit of the build that last launched.
+    var laLastLaunchBuild = StorageValue<String>(key: "laLastLaunchBuild", defaultValue: "")
+    /// Activities that were running when a different build launched.
+    var laCarriedOverActivityIds = StorageValue<[String]>(key: "laCarriedOverActivityIds", defaultValue: [])
     var laPushToStartToken = StorageValue<String>(key: "laPushToStartToken", defaultValue: "")
     var laLastPushToStartAt = StorageValue<TimeInterval>(key: "laLastPushToStartAt", defaultValue: 0)
     var laPushToStartBackoff = StorageValue<TimeInterval>(key: "laPushToStartBackoff", defaultValue: 0)
@@ -148,6 +156,8 @@ class Storage {
     var showIOBGraph = StorageValue<Bool>(key: "showIOBGraph", defaultValue: false)
     var showCOBGraph = StorageValue<Bool>(key: "showCOBGraph", defaultValue: false)
     var showSensitivityRatioGraph = StorageValue<Bool>(key: "showSensitivityRatioGraph", defaultValue: false)
+    var showInsulinActivityGraph = StorageValue<Bool>(key: "showInsulinActivityGraph", defaultValue: false)
+    var loopInsulinModel = StorageValue<LoopInsulinModel>(key: "loopInsulinModel", defaultValue: .rapidActingAdult)
     var showSmoothedBG = StorageValue<Bool>(key: "showSmoothedBG", defaultValue: false)
     var historyCurvePlacement = StorageValue<HistoryCurvePlacement>(key: "historyCurvePlacement", defaultValue: .separate)
 
@@ -203,15 +213,24 @@ class Storage {
     var lastBlacklistNotificationShown = StorageValue<Date?>(key: "lastBlacklistNotificationShown", defaultValue: nil)
     var lastVersionUpdateNotificationShown = StorageValue<Date?>(key: "lastVersionUpdateNotificationShown", defaultValue: nil)
     var lastExpirationNotificationShown = StorageValue<Date?>(key: "lastExpirationNotificationShown", defaultValue: nil)
+    var hubLatestVersion = StorageValue<String?>(key: "hubLatestVersion", defaultValue: nil)
+    var hubLatestVersionBranch = StorageValue<String?>(key: "hubLatestVersionBranch", defaultValue: nil)
+    var hubLatestVersionChecked = StorageValue<Date?>(key: "hubLatestVersionChecked", defaultValue: nil)
+    var lastHubVersionUpdateNotificationShown = StorageValue<Date?>(key: "lastHubVersionUpdateNotificationShown", defaultValue: nil)
 
     // MARK: - Telemetry -----------------------------------------------------------
 
     // See LoopFollow/Helpers/Telemetry.swift.
 
+    // Sharing is on unless the user turned it off; a stored `false` is always an
+    // explicit choice, because the default is never written.
     var telemetryEnabled = StorageValue<Bool>(key: "telemetryEnabled", defaultValue: true)
+    // Written by builds that asked for consent; read only as a storage-readable probe.
     var telemetryConsentDecisionMade = StorageValue<Bool>(key: "telemetryConsentDecisionMade", defaultValue: false)
     var telemetryLastSentAt = StorageValue<Date?>(key: "telemetryLastSentAt", defaultValue: nil)
-    var telemetryLastSentSha = StorageValue<String>(key: "telemetryLastSentSha", defaultValue: "")
+    var telemetryLastSentBuild = StorageValue<String>(key: "telemetryLastSentBuild", defaultValue: "")
+    var telemetryLastAttemptAt = StorageValue<Date?>(key: "telemetryLastAttemptAt", defaultValue: nil)
+    var telemetryLastFailureReason = StorageValue<String?>(key: "telemetryLastFailureReason", defaultValue: nil)
 
     // Sliding 7-day window of cold-launch timestamps.
     var telemetryColdLaunchTimes = StorageValue<[Date]>(key: "telemetryColdLaunchTimes", defaultValue: [])
@@ -238,7 +257,7 @@ class Storage {
     // When adding a new migration step in `runMigrationsIfNeeded()`, bump this default
     // to the new latest step number so fresh installs skip all migrations. Other defaults
     // in this file must reflect the post-migration final state for a fresh install.
-    var migrationStep = StorageValue<Int>(key: "migrationStep", defaultValue: 10)
+    var migrationStep = StorageValue<Int>(key: "migrationStep", defaultValue: 11)
 
     var persistentNotification = StorageValue<Bool>(key: "persistentNotification", defaultValue: false)
     var persistentNotificationLastBGTime = StorageValue<Date>(key: "persistentNotificationLastBGTime", defaultValue: .distantPast)
@@ -257,6 +276,8 @@ class Storage {
     var treatmentsPosition = StorageValue<TabPosition>(key: "treatmentsPosition", defaultValue: .menu)
 
     var loopAPNSQrCodeURL = StorageValue<String>(key: "loopAPNSQrCodeURL", defaultValue: "")
+    var loopLollipopAbsorptionMinutes = StorageValue<Int>(key: "loopLollipopAbsorptionMinutes", defaultValue: 30)
+    var loopMaxFutureCarbHours = StorageValue<Int>(key: "loopMaxFutureCarbHours", defaultValue: 1)
 
     var bolusIncrement = SecureStorageValue<HKQuantity>(key: "bolusIncrement", defaultValue: HKQuantity(unit: .internationalUnit(), doubleValue: 0.05))
     var bolusIncrementDetected = StorageValue<Bool>(key: "bolusIncrementDetected", defaultValue: false)

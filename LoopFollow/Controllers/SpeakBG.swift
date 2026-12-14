@@ -7,7 +7,8 @@ import Foundation
 
 extension MainViewController {
     func evaluateSpeakConditions(currentValue: Int, previousValue: Int) {
-        guard Storage.shared.speakBG.value else {
+        // In LoopFollow Hub mode the hub speaks each reading through a notification.
+        guard Storage.shared.speakBG.value, !HubClient.shared.drivesSpeech else {
             return
         }
 
@@ -19,6 +20,16 @@ extension MainViewController {
         let speakProactiveLowBG = Storage.shared.speakProactiveLowBG.value
         let speakHighBG = Storage.shared.speakHighBG.value
 
+        // Compare at display precision, like the BG alarms, so a reading is spoken
+        // when the number on screen is at or past the limit shown in settings. The
+        // drop is rounded the same way as the spoken change.
+        let normalize = UnitSettingsStore.shared.normalizeToDisplayPrecision
+        let lowLimit = normalize(lowThreshold)
+        let highLimit = normalize(highThreshold)
+        let fastDropLimit = normalize(fastDropDelta)
+        func isAtOrBelowLow(_ mgdl: Int) -> Bool { normalize(Double(mgdl)) <= lowLimit }
+        func isAtOrAboveHigh(_ mgdl: Int) -> Bool { normalize(Double(mgdl)) >= highLimit }
+
         // Speak always
         if always {
             speakBG(currentValue: currentValue, previousValue: previousValue)
@@ -29,7 +40,7 @@ extension MainViewController {
 
         // Speak if low or last value was low
         if speakLowBG {
-            if currentValue <= Int(lowThreshold) || previousValue <= Int(lowThreshold) {
+            if isAtOrBelowLow(currentValue) || isAtOrBelowLow(previousValue) {
                 speakBG(currentValue: currentValue, previousValue: previousValue)
                 LogManager.shared.log(category: .general, message: "Speaking because of 'Low' condition.", isDebug: true)
                 return
@@ -41,11 +52,11 @@ extension MainViewController {
         // * next predictive value is low
         // * fast drop occurs below high
         if speakProactiveLowBG {
-            let predictiveTrigger = !predictionData.isEmpty && Double(predictionData.first!.sgv) <= lowThreshold
+            let predictiveTrigger = !predictionData.isEmpty && isAtOrBelowLow(predictionData.first!.sgv)
 
             if predictiveTrigger ||
-                currentValue <= Int(lowThreshold) || previousValue <= Int(lowThreshold) ||
-                (currentValue <= Int(highThreshold) && (previousValue - currentValue) >= Int(fastDropDelta))
+                isAtOrBelowLow(currentValue) || isAtOrBelowLow(previousValue) ||
+                (normalize(Double(currentValue)) <= highLimit && normalize(Double(previousValue - currentValue)) >= fastDropLimit)
             {
                 speakBG(currentValue: currentValue, previousValue: previousValue)
                 LogManager.shared.log(category: .general, message: "Speaking because of 'Proactive Low' condition. Predictive trigger: \(predictiveTrigger)", isDebug: true)
@@ -55,7 +66,7 @@ extension MainViewController {
 
         // Speak if high or if last value was high
         if speakHighBG {
-            if currentValue >= Int(highThreshold) || previousValue >= Int(highThreshold) {
+            if isAtOrAboveHigh(currentValue) || isAtOrAboveHigh(previousValue) {
                 speakBG(currentValue: currentValue, previousValue: previousValue)
                 LogManager.shared.log(category: .general, message: "Speaking because of 'High' condition.", isDebug: true)
                 return
@@ -63,68 +74,6 @@ extension MainViewController {
         }
 
         LogManager.shared.log(category: .general, message: "No condition met for speaking.", isDebug: true)
-    }
-
-    struct AnnouncementTexts {
-        var stable: String
-        var increase: String
-        var decrease: String
-        var currentBGIs: String
-
-        static func forLanguage(_ language: String) -> AnnouncementTexts {
-            switch language {
-            case "fr":
-                return AnnouncementTexts(
-                    stable: "et c'est stable",
-                    increase: "et c'est monté de",
-                    decrease: "et c'est descendu de",
-                    currentBGIs: "La glycémie est"
-                )
-            case "it":
-                return AnnouncementTexts(
-                    stable: "ed è stabile",
-                    increase: "ed è salita di",
-                    decrease: "ed è scesa di",
-                    currentBGIs: "Glicemia attuale è"
-                )
-            case "sk":
-                return AnnouncementTexts(
-                    stable: "a je stabilná",
-                    increase: "a stúpla o",
-                    decrease: "a klesla o",
-                    currentBGIs: "Aktuálna glykémia je"
-                )
-            case "sv":
-                return AnnouncementTexts(
-                    stable: "och det är stabilt",
-                    increase: "och det har ökat med",
-                    decrease: "och det har minskat med",
-                    currentBGIs: "Blodsockret är"
-                )
-            case "en": fallthrough
-            default:
-                return AnnouncementTexts(
-                    stable: "and it is stable",
-                    increase: "and it is up",
-                    decrease: "and it is down",
-                    currentBGIs: "Glucose is"
-                )
-            }
-        }
-    }
-
-    enum LanguageVoiceMapping {
-        static let voiceLanguageMap: [String: String] = [
-            "en": "en-US",
-            "fr": "fr-FR",
-            "it": "it-IT",
-            "sk": "sk-SK",
-            "sv": "sv-SE",
-        ]
-
-        static func voiceLanguageCode(forAppLanguage appLanguage: String) -> String {
-            return voiceLanguageMap[appLanguage, default: "en-US"]
-        }
     }
 
     // Speaks the current blood glucose value and the change from the previous value.
@@ -142,12 +91,7 @@ extension MainViewController {
         }
 
         // 2. Now that we know we need to speak, activate the audio session.
-        let audioSession = AVAudioSession.sharedInstance()
-        do {
-            try audioSession.setCategory(.playback, mode: .default, options: .duckOthers)
-            try audioSession.setActive(true)
-        } catch {
-            LogManager.shared.log(category: .general, message: "speakBG, Failed to set up audio session: \(error)")
+        guard SpeechOutput.shared.activateAudioSession() else {
             return
         }
 
@@ -156,25 +100,15 @@ extension MainViewController {
         lastSpokenBGDate = lastBG.date
 
         // 4. Generate announcement text.
-        let bloodGlucoseDifference = currentValue - previousValue
         let preferredLanguage = Storage.shared.speakLanguage.value
-        let voiceLanguageCode = LanguageVoiceMapping.voiceLanguageCode(forAppLanguage: preferredLanguage)
-        let texts = AnnouncementTexts.forLanguage(preferredLanguage)
-        let negligibleThreshold = 3
-        let localizedCurrentValue = Localizer.toDisplayUnits(String(currentValue)).replacingOccurrences(of: ",", with: ".")
-        let announcementText: String
-
-        if abs(bloodGlucoseDifference) <= negligibleThreshold {
-            announcementText = "\(texts.currentBGIs) \(localizedCurrentValue) \(texts.stable)"
-        } else {
-            let directionText = bloodGlucoseDifference < 0 ? texts.decrease : texts.increase
-            let absoluteDifference = Localizer.toDisplayUnits(String(abs(bloodGlucoseDifference))).replacingOccurrences(of: ",", with: ".")
-            announcementText = "\(texts.currentBGIs) \(localizedCurrentValue) \(directionText) \(absoluteDifference)"
-        }
+        let voiceLanguageCode = BGAnnouncement.voiceLanguageCode(forAppLanguage: preferredLanguage)
+        let announcementText = BGAnnouncement.text(current: currentValue, previous: previousValue,
+                                                   language: preferredLanguage,
+                                                   mmol: UnitSettingsStore.shared.glucoseUnit == .mmolL)
 
         // 5. Speak.
         let speechUtterance = AVSpeechUtterance(string: announcementText)
         speechUtterance.voice = AVSpeechSynthesisVoice(language: voiceLanguageCode)
-        speechSynthesizer.speak(speechUtterance)
+        SpeechOutput.shared.speak(speechUtterance)
     }
 }

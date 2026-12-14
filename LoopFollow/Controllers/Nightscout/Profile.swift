@@ -12,7 +12,7 @@ extension MainViewController {
             "count": "1",
             "find[startDate][$lte]": formatter.string(from: Date().addingTimeInterval(60)),
         ]
-        NightscoutUtils.executeRequest(eventType: .profile, parameters: parameters) { (result: Result<[NSProfile], Error>) in
+        NightscoutUtils.executeRequest(eventType: .profile, parameters: parameters, hubPart: .profile) { (result: Result<[NSProfile], Error>) in
             switch result {
             case let .success(profiles):
                 guard let profileData = profiles.first else {
@@ -29,9 +29,17 @@ extension MainViewController {
     // NS Profile Response Processor
     func updateProfile(profileData: NSProfile) {
         guard let store = profileData.store["default"] ?? profileData.store["Default"] else {
+            LogManager.shared.log(category: .nightscout, message: "Profile document not loaded, its Default entry could not be read")
             return
         }
+        let previousBasalSchedule = profileManager.basalSchedule.map { [Double($0.timeAsSeconds), $0.value] }
         profileManager.loadProfile(from: profileData)
+        // Gaps between temp basals are filled from the schedule.
+        if !basalData.isEmpty,
+           profileManager.basalSchedule.map({ [Double($0.timeAsSeconds), $0.value] }) != previousBasalSchedule
+        {
+            TaskScheduler.shared.rescheduleTask(id: .treatments, to: Date())
+        }
         infoManager.updateInfoData(type: .profile, value: profileData.defaultProfile)
         Storage.shared.lastProfileName.value = profileData.defaultProfile
 
@@ -126,5 +134,6 @@ extension MainViewController {
         if Storage.shared.graphBasal.value {
             updateBasalScheduledGraph()
         }
+        updateLoopInsulinActivity()
     }
 }

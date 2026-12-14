@@ -9,6 +9,8 @@ struct LoopAPNSCarbsView: View {
 
     @Environment(\.presentationMode) var presentationMode
     @ObservedObject private var quickPickMeals = QuickPickMealsManager.shared
+    @ObservedObject private var lollipopAbsorptionMinutes = Storage.shared.loopLollipopAbsorptionMinutes
+    @ObservedObject private var maxFutureCarbHours = Storage.shared.loopMaxFutureCarbHours
     @State private var carbsAmount = HKQuantity(unit: .gram(), doubleValue: 0.0)
     @State private var absorptionHours = 3
     @State private var absorptionMinutes = 0
@@ -22,15 +24,23 @@ struct LoopAPNSCarbsView: View {
     @State private var alertType: AlertType = .success
     @State private var otpTimeRemaining: Int? = nil
     @State private var showTOTPWarning = false
+    /// The treatments marker from when this screen opened.
+    @State private var origin = RemoteCommandOrigin.phoneScreenAppeared()
     private let otpPeriod: TimeInterval = 30
     private let timeAdjustmentStepMinutes = 5
     private let maxPastHours = 12
-    private let maxFutureHours = 1
     private let minAllowedAbsorptionTime = 0.5
     private let maxAllowedAbsorptionTime = 8.0
-    private let lollipopStandardAbsorption: AbsorptionPreset = (0, 30)
     private let tacoStandardAbsorption: AbsorptionPreset = (3, 0)
     private let pizzaStandardAbsorption: AbsorptionPreset = (5, 0)
+    private var lollipopAbsorption: AbsorptionPreset {
+        (lollipopAbsorptionMinutes.value / 60, lollipopAbsorptionMinutes.value % 60)
+    }
+
+    private var maxFutureHours: Int {
+        maxFutureCarbHours.value
+    }
+
     private var otpTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     @FocusState private var carbsFieldIsFocused: Bool
@@ -191,7 +201,7 @@ struct LoopAPNSCarbsView: View {
                             HStack(spacing: 10) {
                                 Button(action: {
                                     foodType = "🍭"
-                                    setAbsorptionTime(hours: lollipopStandardAbsorption.hours, minutes: lollipopStandardAbsorption.minutes)
+                                    setAbsorptionTime(hours: lollipopAbsorption.hours, minutes: lollipopAbsorption.minutes)
                                 }) {
                                     Text("🍭")
                                         .font(.title3)
@@ -401,6 +411,7 @@ struct LoopAPNSCarbsView: View {
                     normalizeAbsorptionTime()
                 }
             }
+            .remoteCommandOrigin($origin)
             .onAppear {
                 // Validate APNS setup
                 let apnsService = LoopAPNSService()
@@ -516,7 +527,7 @@ struct LoopAPNSCarbsView: View {
         }
 
         if consumedDate > latestAcceptedDate {
-            alertMessage = "Time must be within the next \(maxFutureHours) hour"
+            alertMessage = "Time must be within the next \(maxFutureHours) \(maxFutureHours == 1 ? "hour" : "hours")"
             alertType = .error
             showAlert = true
             return
@@ -561,7 +572,7 @@ struct LoopAPNSCarbsView: View {
         )
 
         let apnsService = LoopAPNSService()
-        apnsService.sendCarbsViaAPNS(payload: payload) { success, errorMessage in
+        apnsService.sendCarbsViaAPNS(payload: payload, origin: origin) { success, errorMessage in
             DispatchQueue.main.async {
                 self.isLoading = false
                 if success {

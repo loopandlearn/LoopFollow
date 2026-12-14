@@ -78,6 +78,13 @@ final class RetroSelection: ObservableObject {
 }
 
 extension MainViewController {
+    /// The basal rate the chart draws at `time`: each point holds until the next one in time
+    /// order, so where a temp basal is replaced, the start of the new one wins over the end of
+    /// the old one at the same time.
+    static func basalRate(at time: TimeInterval, in basal: [basalGraphStruct]) -> Double? {
+        basal.sorted { $0.date < $1.date }.last { $0.date <= time }?.basalRate
+    }
+
     /// The BG display and info table values at `date`, a scrub position on the
     /// BG reading grid.
     func retroSnapshot(at date: Date) -> RetroSnapshot {
@@ -101,13 +108,10 @@ extension MainViewController {
                 bgText = Localizer.toDisplayUnits(String(reading.sgv))
             }
             if Storage.shared.colorBGText.value {
-                let thresholds = UnitSettingsStore.shared.effectiveThresholds()
-                if Double(reading.sgv) >= thresholds.high {
-                    bgColor = .yellow
-                } else if Double(reading.sgv) <= thresholds.low {
-                    bgColor = .red
-                } else {
-                    bgColor = .green
+                switch UnitSettingsStore.shared.glucoseBand(for: Double(reading.sgv)) {
+                case .high: bgColor = .yellow
+                case .low: bgColor = .red
+                case .inRange: bgColor = .green
                 }
             }
             if let direction = reading.direction {
@@ -162,12 +166,17 @@ extension MainViewController {
             set(.pump, sample.reservoir.map { String(format: "%.0f", $0) + "U" }, sample.reservoir)
             set(.autosens, sample.sensitivityRatio.map { String(format: "%.0f", $0 * 100) + "%" })
             set(.smoothedBG, sample.smoothedBG.map { Localizer.formatQuantity($0) })
+            set(.insulinActivity, sample.insulinActivity.map { InfoManager.insulinActivityText($0) }, sample.insulinActivity)
             set(.updated, Localizer.formatTimestampToLocalString(sample.date))
             set(.minMax, retroMinMax(sample.forecast))
             if let override = sample.loopOverride {
                 let percent = override.multiplier.map { String(format: "%.0f%%", $0 * 100) } ?? "100%"
                 set(.override, "\(percent) (\(Localizer.toDisplayUnits(String(override.minTarget)))-\(Localizer.toDisplayUnits(String(override.maxTarget))))")
             }
+        }
+
+        if isLoop, let point = loopInsulinActivity.last(where: { abs($0.date - time) <= LoopInsulinActivity.step / 2 }) {
+            set(.insulinActivity, InfoManager.insulinActivityText(point.value), point.value)
         }
 
         // Profile-based rows, from the loaded profile's schedule at that time
@@ -210,7 +219,7 @@ extension MainViewController {
         }
 
         // Rows derived from data the chart already holds.
-        if let rate = basalData.filter({ $0.date <= time }).max(by: { $0.date < $1.date })?.basalRate {
+        if let rate = Self.basalRate(at: time, in: basalData) {
             let actual = Localizer.formatToLocalizedString(rate, maxFractionDigits: 2, minFractionDigits: 0)
             if let scheduled = profileManager.basal(at: date), scheduled != actual {
                 set(.basal, "\(scheduled) \(InfoDataSeparator.arrow.rawValue) \(actual)")

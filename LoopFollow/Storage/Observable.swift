@@ -47,6 +47,14 @@ class Observable {
 
     var alertLastLoopTime = ObservableValue<TimeInterval?>(default: nil)
     var previousAlertLastLoopTime = ObservableValue<TimeInterval?>(default: nil)
+    /// The planned span of Trio's newest uploaded temp basal, see `LastLoopTime.trioRunningTemp`.
+    var trioRunningTemp = ObservableValue<ClosedRange<TimeInterval>?>(default: nil)
+    /// Trio's newest determination that kept the running temp basal, see `LastLoopTime.trioIdleCycle`.
+    var trioIdleCycle = ObservableValue<TimeInterval?>(default: nil)
+    /// Trio's newest enacted determination, see `LastLoopTime.trioEnactedTime`.
+    var trioEnactedTime = ObservableValue<TimeInterval?>(default: nil)
+    /// Trio's newest determination that asked for a temp basal, see `LastLoopTime.trioTempRequest`.
+    var trioTempRequest = ObservableValue<TimeInterval?>(default: nil)
     var deviceRecBolus = ObservableValue<Double?>(default: nil)
     /// When the loop cycle behind `deviceRecBolus` ran. Unlike `alertLastLoopTime`,
     /// a failed cycle, which keeps the previous recommendation, does not move it.
@@ -59,10 +67,13 @@ class Observable {
 
     var lastSentTOTP = ObservableValue<String?>(default: nil)
 
+    /// Greatest Nightscout `_id` in the latest treatments download; nil until one has loaded.
+    var treatmentsKnownThroughID = ObservableValue<String?>(default: nil)
+
     var loopFollowDeviceToken = ObservableValue<String>(default: "")
 
-    /// Saved profiles from the latest Loop profile upload; nil until one is loaded.
-    var loopProfiles = ObservableValue<LoopProfileSet?>(default: nil)
+    /// Saved profiles from the latest Loop or Trio profile upload; nil until one is loaded.
+    var therapyProfiles = ObservableValue<TherapyProfileSet?>(default: nil)
 
     var isNotLooping = ObservableValue<Bool>(default: false)
 

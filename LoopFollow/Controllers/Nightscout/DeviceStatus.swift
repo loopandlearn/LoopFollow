@@ -6,12 +6,19 @@ import HealthKit
 import SwiftUI
 
 extension MainViewController {
+    /// Loads the newest record with loop data, and the newest record of any kind when
+    /// the last day has none.
     func webLoadNSDeviceStatus() {
-        let parameters = ["count": "1"]
-        NightscoutUtils.executeDynamicRequest(eventType: .deviceStatus, parameters: parameters) { result in
+        loadNSDeviceStatus(parameters: DeviceStatusSummary.loopRecordQuery(now: Date()), fallBackToLatest: true)
+    }
+
+    private func loadNSDeviceStatus(parameters: [String: String], fallBackToLatest: Bool) {
+        NightscoutUtils.executeDynamicRequest(eventType: .deviceStatus, parameters: parameters, hubPart: .devicestatus) { result in
             switch result {
             case let .success(json):
-                if let jsonDeviceStatus = json as? [[String: AnyObject]] {
+                if let jsonDeviceStatus = json as? [[String: AnyObject]], jsonDeviceStatus.isEmpty, fallBackToLatest {
+                    self.loadNSDeviceStatus(parameters: DeviceStatusSummary.latestRecordQuery, fallBackToLatest: false)
+                } else if let jsonDeviceStatus = json as? [[String: AnyObject]] {
                     DispatchQueue.main.async {
                         self.updateDeviceStatusDisplay(jsonDeviceStatus: jsonDeviceStatus)
                         Storage.shared.lastLoopingChecked.value = Date()
@@ -92,6 +99,33 @@ extension MainViewController {
 
         Observable.shared.previousAlertLastLoopTime.value = Observable.shared.alertLastLoopTime.value
 
+        Observable.shared.trioIdleCycle.value = lastDeviceStatus.flatMap {
+            LastLoopTime.trioIdleCycle(deviceStatus: $0, formatter: formatter)
+        }
+        Observable.shared.trioEnactedTime.value = lastDeviceStatus.flatMap {
+            LastLoopTime.trioEnactedTime(deviceStatus: $0, formatter: formatter)
+        }
+        if let request = lastDeviceStatus.flatMap({ LastLoopTime.trioTempRequest(deviceStatus: $0, formatter: formatter) }),
+           request > (Observable.shared.trioTempRequest.value ?? 0)
+        {
+            Observable.shared.trioTempRequest.value = request
+        }
+        if let lastDeviceStatus,
+           let loopTime = [
+               LastLoopTime.resolve(deviceStatus: lastDeviceStatus, formatter: formatter),
+               LastLoopTime.trioCycleDuringTemp(
+                   Observable.shared.trioIdleCycle.value,
+                   runningTemp: Observable.shared.trioRunningTemp.value,
+                   enacted: Observable.shared.trioEnactedTime.value,
+                   request: Observable.shared.trioTempRequest.value
+               ),
+           ].compactMap({ $0 }).max(),
+           loopTime > (Observable.shared.alertLastLoopTime.value ?? 0)
+        {
+            Observable.shared.alertLastLoopTime.value = loopTime
+            Storage.shared.lastLoopTime.value = loopTime
+        }
+
         if let lastPumpRecord = lastDeviceStatus?["pump"] as? [String: AnyObject] {
             if let bolusIncrement = lastPumpRecord["bolusIncrement"] as? Double, bolusIncrement > 0 {
                 Storage.shared.bolusIncrement.value = HKQuantity(unit: .internationalUnit(), doubleValue: bolusIncrement)
@@ -106,12 +140,6 @@ extension MainViewController {
             if let clockString = lastPumpRecord["clock"] as? String,
                let lastPumpTime = formatter.date(from: clockString)?.timeIntervalSince1970
             {
-                let storedTime = Observable.shared.alertLastLoopTime.value ?? 0
-                if lastPumpTime > storedTime {
-                    Observable.shared.alertLastLoopTime.value = lastPumpTime
-                    Storage.shared.lastLoopTime.value = lastPumpTime
-                }
-
                 let reservoir = PumpReservoirResolver.resolve(
                     reservoir: lastPumpRecord["reservoir"] as? Double,
                     pumpID: lastPumpRecord["pumpID"] as? String,
@@ -188,17 +216,6 @@ extension MainViewController {
 
         // Loop - handle new data
         if let lastLoopRecord = lastDeviceStatus?["loop"] as? [String: AnyObject] {
-            // Some pumps report no `pump.clock`; without it alertLastLoopTime stays 0
-            // and the forecast anchors to epoch 0. Fall back to the loop cycle timestamp.
-            if (lastDeviceStatus?["pump"] as? [String: AnyObject])?["clock"] as? String == nil,
-               let loopTimestampString = lastLoopRecord["timestamp"] as? String,
-               let loopTimestamp = formatter.date(from: loopTimestampString)?.timeIntervalSince1970,
-               loopTimestamp > (Observable.shared.alertLastLoopTime.value ?? 0)
-            {
-                Observable.shared.alertLastLoopTime.value = loopTimestamp
-                Storage.shared.lastLoopTime.value = loopTimestamp
-            }
-
             DeviceStatusLoop(formatter: formatter, lastLoopRecord: lastLoopRecord)
 
             var oText = ""
@@ -279,7 +296,7 @@ extension MainViewController {
         // Mark device status as loaded for initial loading state
         markDataLoaded("deviceStatus")
 
-        if Storage.shared.contactEnabled.value, Storage.shared.contactIOB.value != .off,
+        if Storage.shared.contactEnabled.value, !HubClient.shared.isHubMode, Storage.shared.contactIOB.value != .off,
            Observable.shared.iobText.value != previousIOBText
         {
             contactImageUpdater.updateContactImage(
