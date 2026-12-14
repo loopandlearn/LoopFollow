@@ -91,7 +91,9 @@ enum LoopFollowStats {
             basalSchedule: profile?.basalSchedule,
             basalScheduleHistory: history,
             therapySettings: profile?.therapySettings,
-            metadata: (device ?? NightscoutDeviceInfo()).metadata(follower: "LoopFollow", followerVersion: info.appVersion)
+            metadata: (device ?? NightscoutDeviceInfo()).metadata(follower: "LoopFollow", followerVersion: info.appVersion),
+            // Dates and times as everywhere else on this phone, 12- or 24-hour clock included.
+            locale: .current
         )
         return try await AIDReport.generate(definition, from: source, options: options, now: now)
     }
