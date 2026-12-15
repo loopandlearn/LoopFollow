@@ -86,6 +86,34 @@ struct LoopAPNSCommandPayloadTests {
         #expect(withFood["carbs-edit-food-type"] as? String == "🍕")
     }
 
+    @Test("carbs with recommended bolus uses its own keys, so Loop never reads it as plain carbs")
+    func carbsBolusKeys() {
+        let json = LoopAPNSCommands.carbsBolusCommandPayload(
+            carbsAmount: 40,
+            absorptionTimeHours: 3,
+            foodType: nil,
+            consumedDate: now.addingTimeInterval(-600),
+            maxBolus: 4.5,
+            otp: "123456",
+            now: now
+        )
+        #expect(Set(json.keys) == headerKeys.union(["carbs-bolus-entry", "carbs-bolus-absorption-time", "carbs-bolus-start-time", "carbs-bolus-max-units"]))
+        #expect(json["carbs-bolus-entry"] as? Double == 40)
+        #expect(json["carbs-bolus-absorption-time"] as? Double == 3)
+        #expect(json["carbs-bolus-start-time"] as? String == "2023-11-14T22:03:20.000Z")
+        #expect(json["carbs-bolus-max-units"] as? Double == 4.5)
+        #expect(json["expiration"] as? String == "2023-11-14T22:18:20.000Z")
+        #expect(json["alert"] as? String == "Remote Carbs and Bolus: 40.0 grams\nAbsorption Time: 3.0 hours\nBolus: recommended, at most 4.50 U")
+        #expect(json["carbs-entry"] == nil)
+        #expect(json["bolus-entry"] == nil)
+
+        let withFood = LoopAPNSCommands.carbsBolusCommandPayload(
+            carbsAmount: 40, absorptionTimeHours: 3, foodType: "🌮", consumedDate: now, maxBolus: 4.5, otp: "123456", knownThroughID: "6566a3c0a1b2c3d4e5f60718", now: now
+        )
+        #expect(withFood["carbs-bolus-food-type"] as? String == "🌮")
+        #expect(withFood["known-through-id"] as? String == "6566a3c0a1b2c3d4e5f60718")
+    }
+
     @Test("profile switch names the profile and carries its fingerprint")
     func profileSwitchKeys() {
         let json = LoopAPNSCommands.profileSwitchCommandPayload(name: "Sport", fingerprint: "fec4f066b5a54ecd", otp: "123456", now: now)

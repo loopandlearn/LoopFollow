@@ -51,6 +51,34 @@ enum LoopAPNSCommands {
         return fields
     }
 
+    /// Carbs that Loop enters and covers with the bolus it recommends for them, never more than `maxBolus` units.
+    /// Keys are prefixed so a Loop without this command rejects it instead of entering the carbs without the bolus.
+    static func carbsBolusCommandPayload(
+        carbsAmount: Double,
+        absorptionTimeHours: Double,
+        foodType: String?,
+        consumedDate: Date,
+        maxBolus: Double,
+        otp: String,
+        knownThroughID: String? = nil,
+        now: Date = Date()
+    ) -> [String: Any] {
+        var fields = commandHeader(
+            otp: otp,
+            alert: "Remote Carbs and Bolus: \(String(format: "%.1f", carbsAmount)) grams\nAbsorption Time: \(String(format: "%.1f", absorptionTimeHours)) hours\nBolus: recommended, at most \(String(format: "%.2f", maxBolus)) U",
+            now: now
+        )
+        fields["carbs-bolus-entry"] = carbsAmount
+        fields["carbs-bolus-absorption-time"] = absorptionTimeHours
+        fields["carbs-bolus-start-time"] = formatDateForAPNS(consumedDate)
+        fields["carbs-bolus-max-units"] = maxBolus
+        if let foodType, !foodType.isEmpty {
+            fields["carbs-bolus-food-type"] = foodType
+        }
+        fields["known-through-id"] = knownThroughID
+        return fields
+    }
+
     static func carbsDeleteCommandPayload(syncIdentifier: String, otp: String, now: Date = Date()) -> [String: Any] {
         var fields = commandHeader(otp: otp, alert: "Remote Carbs Delete", now: now)
         fields["carbs-delete"] = syncIdentifier
