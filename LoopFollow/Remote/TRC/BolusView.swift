@@ -67,7 +67,7 @@ struct BolusView: View {
         NavigationView {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 Form {
-                    BolusInProgressSection()
+                    BolusInProgressSection(now: context.date)
 
                     recommendedBlocks(now: context.date)
 

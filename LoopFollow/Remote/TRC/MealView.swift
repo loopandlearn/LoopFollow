@@ -8,6 +8,7 @@ import SwiftUI
 struct MealView: View {
     @Environment(\.presentationMode) private var presentationMode
     @State private var carbs = HKQuantity(unit: .gram(), doubleValue: 0.0)
+    @State private var now = Date()
     @State private var protein = HKQuantity(unit: .gram(), doubleValue: 0.0)
     @State private var fat = HKQuantity(unit: .gram(), doubleValue: 0.0)
     @State private var bolusAmount = HKQuantity(unit: .internationalUnit(), doubleValue: 0.0)
@@ -51,7 +52,7 @@ struct MealView: View {
             VStack {
                 Form {
                     if mealWithBolus.value, bolusAmount.doubleValue(for: .internationalUnit()) > 0 {
-                        BolusInProgressSection()
+                        BolusInProgressSection(now: now)
                     }
 
                     if !quickPickMeals.quickPickMeals.isEmpty {
@@ -202,6 +203,7 @@ struct MealView: View {
                 .navigationBarTitleDisplayMode(.inline)
             }
             .remoteCommandOrigin($origin)
+            .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now = $0 }
             .onAppear {
                 selectedTime = nil
                 isScheduling = false

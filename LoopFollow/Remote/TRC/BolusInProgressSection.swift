@@ -6,23 +6,23 @@ import SwiftUI
 /// Shows the bolus the pump is probably still delivering, with a countdown to
 /// its estimated end, and disappears once that end has passed.
 struct BolusInProgressSection: View {
+    let now: Date
+
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            if let estimate = BolusInProgress.current(now: context.date) {
-                Section {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("A \(InsulinFormatter.shared.string(estimate.units)) U bolus started at \(estimate.start.formatted(date: .omitted, time: .shortened)) is probably still being delivered.")
-                            .font(.callout)
-                            .foregroundColor(.orange)
-                        HStack(spacing: 4) {
-                            Text("Estimated time left:")
-                            RemainingTimeText(endAt: estimate.estimatedEnd.timeIntervalSince1970)
-                        }
+        if let estimate = BolusInProgress.current(now: now) {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("A \(InsulinFormatter.shared.string(estimate.units)) U bolus started at \(estimate.start.formatted(date: .omitted, time: .shortened)) is probably still being delivered.")
                         .font(.callout)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.orange)
+                    HStack(spacing: 4) {
+                        Text("Estimated time left:")
+                        RemainingTimeText(endAt: estimate.estimatedEnd.timeIntervalSince1970)
                     }
-                    .padding(.vertical, 4)
+                    .font(.callout)
+                    .foregroundColor(.secondary)
                 }
+                .padding(.vertical, 4)
             }
         }
     }
