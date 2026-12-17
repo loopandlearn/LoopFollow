@@ -177,7 +177,7 @@ class LoopAPNSService {
         sendConfirmedCommand(payload, otp: otp, completion: completion)
     }
 
-    /// Sends carbs that Loop covers with the bolus it recommends for them, never more than `maxBolus` units.
+    /// Sends carbs that Loop covers with its recommended bolus, never more than these carbs need or `maxBolus` units.
     /// Requires a Loop that lists `carbs-bolus-entry` in its remote commands. Loop decides the bolus, so its
     /// reply, which says the bolus started, is mandatory.
     func sendCarbsWithRecommendedBolus(

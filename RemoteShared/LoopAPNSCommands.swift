@@ -51,7 +51,7 @@ enum LoopAPNSCommands {
         return fields
     }
 
-    /// Carbs that Loop enters and covers with the bolus it recommends for them, never more than `maxBolus` units.
+    /// Carbs that Loop enters and covers with its recommended bolus, never more than these carbs need or `maxBolus` units.
     /// Keys are prefixed so a Loop without this command rejects it instead of entering the carbs without the bolus.
     static func carbsBolusCommandPayload(
         carbsAmount: Double,

@@ -290,7 +290,7 @@ struct LoopAPNSCarbsView: View {
                         }
                     }
                     if carbsWithBolusAvailable {
-                        Section(footer: Text("Loop adds the carbs and starts the bolus it recommends for them, never more than your Max Bolus of \(maxBolusText). Loop's reply says how much it started.")) {
+                        Section(footer: Text("Loop adds the carbs and starts its recommended bolus, never more than these carbs need or your Max Bolus of \(maxBolusText). Earlier carbs and high glucose are not included. Loop's reply says how much it started.")) {
                             Toggle("Bolus Loop's Recommendation", isOn: $bolusRecommended)
                         }
                     }
@@ -514,7 +514,7 @@ struct LoopAPNSCarbsView: View {
                     if sendsRecommendedBolus {
                         return Alert(
                             title: Text("Confirm Carbs and Bolus"),
-                            message: Text("\(carbsText)\n\nLoop will also start the bolus it recommends for these carbs, at most \(maxBolusText)."),
+                            message: Text("\(carbsText)\n\nLoop will also start its recommended bolus, never more than these carbs need or \(maxBolusText)."),
                             primaryButton: .default(Text("Send")) {
                                 authenticateAndSendCarbsWithBolus()
                             },

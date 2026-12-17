@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// Carbs that Loop covers with the bolus it recommends for them, sent as one command.
+/// Carbs that Loop covers with its recommended bolus, never more than these carbs need, sent as one command.
 enum LoopCarbsWithBolus {
     /// The remote command a Loop lists in its device status when it runs this command and its user allows it.
     static let remoteCommand = "carbs-bolus-entry"
