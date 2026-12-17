@@ -177,6 +177,32 @@ class LoopAPNSService {
         sendConfirmedCommand(payload, otp: otp, completion: completion)
     }
 
+    /// Sends carbs that Loop covers with its recommended bolus, never more than these carbs need or `maxBolus` units.
+    /// Requires a Loop that lists `carbs-bolus-entry` in its remote commands. Loop decides the bolus, so its
+    /// reply, which says the bolus started, is mandatory.
+    func sendCarbsWithRecommendedBolus(
+        carbsAmount: Double,
+        absorptionTimeHours: Double,
+        foodType: String?,
+        consumedDate: Date,
+        maxBolus: Double,
+        otp: String,
+        origin: RemoteCommandOrigin,
+        completion: @escaping (Bool, String?) -> Void
+    ) {
+        LogManager.shared.log(category: .apns, message: "Sending carbs with the recommended bolus: \(String(format: "%.1f", carbsAmount))g, absorption \(String(format: "%.1f", absorptionTimeHours))h, bolus at most \(String(format: "%.2f", maxBolus))U")
+        let payload = LoopAPNSCommands.carbsBolusCommandPayload(
+            carbsAmount: carbsAmount,
+            absorptionTimeHours: absorptionTimeHours,
+            foodType: foodType,
+            consumedDate: consumedDate,
+            maxBolus: maxBolus,
+            otp: otp,
+            knownThroughID: origin.knownThroughID
+        )
+        sendConfirmedCommand(payload, otp: otp, completion: RemoteCommandRefresh.following(.meal(grams: carbsAmount, bolus: 0), completion))
+    }
+
     /// Switches Loop to the saved profile `name`. Requires the Loop remote profile patch.
     func sendProfileSwitch(name: String, fingerprint: String, otp: String, completion: @escaping (Bool, String?) -> Void) {
         LogManager.shared.log(category: .apns, message: "Sending profile switch fingerprint=\(fingerprint)")

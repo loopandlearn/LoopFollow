@@ -5,6 +5,16 @@ import Foundation
 @testable import LoopFollow
 import Testing
 
+struct LoopCarbsWithBolusTests {
+    @Test("offered only for a Loop that lists the command")
+    func availability() {
+        #expect(LoopCarbsWithBolus.isAvailable(remoteType: .loopAPNS, device: "Loop", loopRemoteCommands: ["carbs-delete", "carbs-bolus-entry"]))
+        #expect(!LoopCarbsWithBolus.isAvailable(remoteType: .loopAPNS, device: "Loop", loopRemoteCommands: ["carbs-delete", "carbs-edit"]))
+        #expect(!LoopCarbsWithBolus.isAvailable(remoteType: .loopAPNS, device: "Trio", loopRemoteCommands: ["carbs-bolus-entry"]))
+        #expect(!LoopCarbsWithBolus.isAvailable(remoteType: .trc, device: "Loop", loopRemoteCommands: ["carbs-bolus-entry"]))
+    }
+}
+
 struct LoopCarbTreatmentTests {
     private typealias Entry = [String: AnyObject]
 
