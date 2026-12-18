@@ -20,4 +20,4 @@ unset SDKROOT
 
 swift run -c release --package-path BuildTools swiftformat "${SRCROOT}" \
 --header "LoopFollow\n{file}" \
---exclude Pods,Generated,R.generated.swift,fastlane/swift,Dependencies,dexcom-share-client-swift
+--exclude Pods,Generated,R.generated.swift,fastlane/swift,Dependencies,dexcom-share-client-swift,AIDReportKit
