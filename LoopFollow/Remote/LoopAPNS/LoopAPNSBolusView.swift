@@ -14,6 +14,7 @@ struct LoopAPNSBolusView: View {
     @State private var alertType: AlertType = .success
 
     @ObservedObject private var quickPickBoluses = QuickPickBolusesManager.shared
+    @ObservedObject private var bolusIncrement = Storage.shared.bolusIncrement
     @FocusState private var insulinFieldIsFocused: Bool
 
     // Add state for recommended bolus and warning
@@ -26,6 +27,16 @@ struct LoopAPNSBolusView: View {
     @State private var origin = RemoteCommandOrigin.phoneScreenAppeared()
     private let otpPeriod: TimeInterval = 30
     private var otpTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    /// The pump's bolus increment, set or detected under Remote settings.
+    private var step: Double {
+        max(0.001, bolusIncrement.value.doubleValue(for: .internationalUnit()))
+    }
+
+    /// Loop's recommendation as the pump can deliver it.
+    private var steppedRecommendedBolus: Double? {
+        recommendedBolus.map { BolusStep.rounded($0, step: step) }
+    }
 
     // Computed property to check if TOTP should be blocked
     private var isTOTPBlocked: Bool {
@@ -44,7 +55,7 @@ struct LoopAPNSBolusView: View {
             VStack {
                 Form {
                     // Recommended bolus section
-                    if let recommendedBolus = recommendedBolus, recommendedBolus > 0, let lastLoopTime = lastLoopTime {
+                    if let recommendedBolus = steppedRecommendedBolus, recommendedBolus > 0, let lastLoopTime = lastLoopTime {
                         let timeSinceCalculation = Date().timeIntervalSince1970 - lastLoopTime
                         let minutesSinceCalculation = Int(timeSinceCalculation / 60)
 
@@ -81,7 +92,7 @@ struct LoopAPNSBolusView: View {
                                 HStack(spacing: 12) {
                                     ForEach(quickPickBoluses.quickPickBoluses) { bolus in
                                         Button {
-                                            insulinAmount = HKQuantity(unit: .internationalUnit(), doubleValue: bolus.units)
+                                            insulinAmount = HKQuantity(unit: .internationalUnit(), doubleValue: BolusStep.rounded(bolus.units, step: step))
                                         } label: {
                                             Text("\(InsulinFormatter.shared.string(bolus.units))U")
                                                 .font(.subheadline.weight(.medium))
@@ -319,14 +330,14 @@ struct LoopAPNSBolusView: View {
     }
 
     private func handleRecommendedBolusTap() {
-        guard let recommendedBolus = recommendedBolus, recommendedBolus > 0 else { return }
+        guard let recommendedBolus = steppedRecommendedBolus, recommendedBolus > 0 else { return }
 
         // Apply the recommended bolus directly (warning is handled by timer)
         applyRecommendedBolus()
     }
 
     private func applyRecommendedBolus() {
-        guard let recommendedBolus = recommendedBolus, recommendedBolus > 0 else { return }
+        guard let recommendedBolus = steppedRecommendedBolus, recommendedBolus > 0 else { return }
         insulinAmount = HKQuantity(unit: .internationalUnit(), doubleValue: recommendedBolus)
     }
 
@@ -347,9 +358,18 @@ struct LoopAPNSBolusView: View {
             return
         }
 
+        // The amount the pump can deliver, as the confirmation shows it
+        let insulinValue = BolusStep.rounded(insulinAmount.doubleValue(for: .internationalUnit()), step: step)
+        guard insulinValue > 0 else {
+            alertMessage = "The amount is below the bolus increment of \(InsulinFormatter.shared.string(step))U."
+            alertType = .error
+            showAlert = true
+            return
+        }
+        insulinAmount = HKQuantity(unit: .internationalUnit(), doubleValue: insulinValue)
+
         // Check guardrails
         let maxBolus = Storage.shared.maxBolus.value.doubleValue(for: .internationalUnit())
-        let insulinValue = insulinAmount.doubleValue(for: .internationalUnit())
 
         if insulinValue > maxBolus {
             alertMessage = "Insulin amount (\(String(format: "%.2f", insulinValue))U) exceeds the maximum allowed (\(String(format: "%.2f", maxBolus))U). Please reduce the amount."

@@ -39,25 +39,8 @@ struct BolusView: View {
         max(0.001, bolusIncrement.value.doubleValue(for: .internationalUnit()))
     }
 
-    private var stepFractionDigits: Int {
-        let inc = stepU
-        if inc >= 1 { return 0 }
-        var v = inc
-        var digits = 0
-        while digits < 6 && abs(round(v) - v) > 1e-10 {
-            v *= 10; digits += 1
-        }
-        return min(max(digits, 0), 5)
-    }
-
     private func roundedToStep(_ value: Double) -> Double {
-        guard stepU > 0 else { return value }
-
-        let epsilon = 1e-10
-        let stepped = ((value / stepU) + epsilon).rounded(.down) * stepU
-
-        let p = pow(10.0, Double(stepFractionDigits))
-        return (stepped * p).rounded() / p
+        BolusStep.rounded(value, step: stepU)
     }
 
     // MARK: - View

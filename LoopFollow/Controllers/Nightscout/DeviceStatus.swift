@@ -127,11 +127,12 @@ extension MainViewController {
         }
 
         if let lastPumpRecord = lastDeviceStatus?["pump"] as? [String: AnyObject] {
-            if let bolusIncrement = lastPumpRecord["bolusIncrement"] as? Double, bolusIncrement > 0 {
+            if let bolusIncrement = PumpBolusIncrement.detected(
+                bolusIncrement: lastPumpRecord["bolusIncrement"] as? Double,
+                manufacturer: lastPumpRecord["manufacturer"] as? String,
+                model: lastPumpRecord["model"] as? String
+            ) {
                 Storage.shared.bolusIncrement.value = HKQuantity(unit: .internationalUnit(), doubleValue: bolusIncrement)
-                Storage.shared.bolusIncrementDetected.value = true
-            } else if let model = lastPumpRecord["model"] as? String, model == "Dash" {
-                Storage.shared.bolusIncrement.value = HKQuantity(unit: .internationalUnit(), doubleValue: 0.05)
                 Storage.shared.bolusIncrementDetected.value = true
             } else {
                 Storage.shared.bolusIncrementDetected.value = false
