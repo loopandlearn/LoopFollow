@@ -6,20 +6,35 @@ import SwiftUI
 
 struct ContactSettingsView: View {
     @ObservedObject var viewModel: ContactSettingsViewModel
+    @ObservedObject private var hubInfo = HubClient.shared.hubInfo
+    @ObservedObject private var hubICloud = HubClient.shared.icloud
+    @ObservedObject private var backgroundRefreshType = Storage.shared.backgroundRefreshType
 
     @State private var showAlert: Bool = false
     @State private var alertTitle: String = ""
     @State private var alertMessage: String = ""
+    /// The hub's iCloud writing, read when the page opens while the hub offers it.
+    @State private var icloudStatus: HubClient.ICloudStatus?
+    @State private var contactsAccess = CNContactStore.authorizationStatus(for: .contacts)
+
+    /// The hub can write the contact images to iCloud for this device.
+    private var hubOffersContact: Bool {
+        HubClient.shared.offers(HubClient.icloudContactFeature)
+    }
+
+    private var hubMode: Bool { HubClient.shared.isHubMode }
 
     var body: some View {
         Form {
             Section(header: Text("Contact Integration")) {
-                Text("Add the contact named '\(viewModel.contactName)' to your watch face to show the current BG value in real time. Make sure to give the app full access to Contacts when prompted.")
+                Text(hubMode && hubOffersContact
+                    ? "Add the contact named '\(viewModel.contactName)' to your watch face to show the current BG value. In LF Hub mode, LF Hub updates the contact's photo in your iCloud."
+                    : "Add the contact named '\(viewModel.contactName)' to your watch face to show the current BG value in real time. Make sure to give the app full access to Contacts when prompted.")
                     .font(.footnote)
                     .foregroundColor(.secondary)
                     .padding(.vertical, 4)
 
-                if HubClient.shared.isHubMode {
+                if hubMode, !hubOffersContact {
                     Label(HubModeLimits.contactNote, systemImage: "xmark.circle")
                         .font(.footnote)
                         .foregroundColor(.secondary)
@@ -27,12 +42,32 @@ struct ContactSettingsView: View {
 
                 Toggle("Enable Contact BG Updates", isOn: $viewModel.contactEnabled)
                     .toggleStyle(SwitchToggleStyle())
-                    .disabled(HubClient.shared.isHubMode)
+                    .disabled(hubMode && !hubOffersContact)
                     .onChange(of: viewModel.contactEnabled) { isEnabled in
-                        if isEnabled {
+                        if isEnabled, !(hubMode && hubOffersContact) {
                             requestContactAccess()
                         }
                     }
+
+                if viewModel.contactEnabled, !HubClient.shared.hubHandlesContact,
+                   contactsAccess == .denied || contactsAccess == .restricted
+                {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("The contact photo cannot be updated", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundColor(.red)
+                        Text("LoopFollow has no access to Contacts, so the photo on your watch face is not updated and can show an old value. Allow access to Contacts in Settings.")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                        Button("Open Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+
+            if hubOffersContact {
+                hubSection
             }
 
             if viewModel.contactEnabled {
@@ -129,8 +164,78 @@ struct ContactSettingsView: View {
         .alert(isPresented: $showAlert) {
             Alert(title: Text(alertTitle), message: Text(alertMessage), dismissButton: .default(Text("OK")))
         }
+        .task { await readHubStatus() }
         .preferredColorScheme(Storage.shared.appearanceMode.value.colorScheme)
         .navigationBarTitle("Contact", displayMode: .inline)
+    }
+
+    /// LF Hub's iCloud writing: its status, the way to set it up, and what the photo
+    /// can and cannot be relied on for.
+    private var hubSection: some View {
+        Section(header: Text("LF Hub")) {
+            NavigationLink(value: SettingsRoute.hubICloud) {
+                HStack {
+                    Text("iCloud for LF Hub")
+                    Spacer()
+                    Text(hubStatusTitle).foregroundColor(hubStatusNeedsUser ? .red : .secondary)
+                }
+            }
+            if let icloudStatus {
+                ForEach(HubICloud.problems(icloudStatus), id: \.self) { problem in
+                    Text(problem).font(.footnote).foregroundColor(.red)
+                }
+            }
+            if hubICloud.value?.configured != true {
+                if hubMode, viewModel.contactEnabled {
+                    Text("The contact photo is not updated until you set up iCloud for LF Hub. Until then, it shows no value.")
+                        .font(.footnote)
+                        .foregroundColor(.red)
+                } else {
+                    Text("Set up iCloud for LF Hub to keep the contact photo up to date while LoopFollow sleeps.")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
+            }
+            if !hubMode {
+                Text("LF Hub updates the photo only while Background Refresh uses LF Hub. Until then, LoopFollow updates it itself.")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+            }
+            Text(HubICloud.caveat)
+                .font(.footnote)
+                .foregroundColor(.secondary)
+                .padding(.vertical, 4)
+        }
+    }
+
+    private var hubStatusTitle: String {
+        let summary = icloudStatus?.summary ?? hubICloud.value
+        return HubICloud.statusTitle(configured: summary?.configured == true, status: summary?.status)
+    }
+
+    private var hubStatusNeedsUser: Bool {
+        guard let icloudStatus else { return HubICloud.statusNeedsUser(hubICloud.value?.status) }
+        return !HubICloud.problems(icloudStatus).isEmpty
+    }
+
+    /// Asks for Contacts access if the app writes the photo itself and never asked; then
+    /// reads the hub's iCloud writing and tells once about contacts the hub removed copies of.
+    private func readHubStatus() async {
+        if !HubClient.shared.hubHandlesContact {
+            await withCheckedContinuation { continuation in
+                HubModeLimits.requestContactAccessIfNeeded { continuation.resume() }
+            }
+        }
+        contactsAccess = CNContactStore.authorizationStatus(for: .contacts)
+        guard hubOffersContact, hubICloud.value?.configured == true else { return }
+        guard let status = try? await HubClient.shared.icloudStatus() else { return }
+        icloudStatus = status
+        let (types, seen) = HubICloud.newlyRemovedDuplicates(status.contact?.cards ?? [],
+                                                             seen: HubICloud.removedDuplicatesSeen.value)
+        HubICloud.removedDuplicatesSeen.value = seen
+        if !types.isEmpty {
+            showAlert(title: "Extra Contacts Removed", message: HubICloud.removedDuplicatesNotice(types))
+        }
     }
 
     private func requestContactAccess() {
@@ -142,6 +247,7 @@ struct ContactSettingsView: View {
         } else if status == .notDetermined {
             contactStore.requestAccess(for: .contacts) { granted, _ in
                 DispatchQueue.main.async {
+                    contactsAccess = CNContactStore.authorizationStatus(for: .contacts)
                     if !granted {
                         viewModel.contactEnabled = false
                         showAlert(title: "Access Denied", message: "Please allow access to Contacts in Settings to enable this feature.")

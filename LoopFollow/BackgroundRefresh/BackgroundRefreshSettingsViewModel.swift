@@ -61,6 +61,10 @@ class BackgroundRefreshSettingsViewModel: ObservableObject {
             HubClient.shared.hubSettingsPending.value = true
         }
         if newValue == .hub { HubClient.shared.hubConfirmed.value = false }
+        // Leaving Hub mode, the app writes the contact images itself again.
+        if storage.backgroundRefreshType.value == .hub, newValue != .hub {
+            HubModeLimits.requestContactAccessIfNeeded()
+        }
 
         // Persist the change
         storage.backgroundRefreshType.value = newValue

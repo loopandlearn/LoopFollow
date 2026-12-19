@@ -12,7 +12,7 @@ extension Bundle {
 
 class ContactSettingsViewModel: ObservableObject {
     var contactName: String {
-        "\(Bundle.main.displayName) - BG"
+        ContactType.BG.contactName()
     }
 
     @Published var contactEnabled: Bool {
