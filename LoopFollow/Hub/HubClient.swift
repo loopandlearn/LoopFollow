@@ -457,6 +457,8 @@ final class HubClient {
     /// What the hub reported about itself in its last status, while connected.
     let hubInfo = StorageValue<Status.Hub?>(key: "hubInfo", defaultValue: nil)
     private let sentKeyFingerprint = StorageValue<String>(key: "hubSentKeyFingerprint", defaultValue: "")
+    /// The watch complication's push token as last sent to the hub.
+    private let sentWatchComplicationToken = StorageValue<String>(key: "hubSentWatchComplicationToken", defaultValue: "")
 
     /// The stored values that change what the hub builds for this device
     /// (snapshot fields, alarm input). Sent as stored, with the phone's time
@@ -704,6 +706,7 @@ final class HubClient {
             joinedWithInvite.value = withInvite
             // The new device has no APN key at the hub yet.
             sentKeyFingerprint.value = ""
+            sentWatchComplicationToken.value = ""
             Storage.shared.hubURL.value = base
         }
         shareHubURL()
@@ -910,6 +913,32 @@ final class HubClient {
             if renewBy > 0 { body["renewBy"] = renewBy }
             _ = try await send("PUT", "/v1/device/liveactivity", body: body)
         #endif
+    }
+
+    /// Sends the watch complication's push token, so a hub that offers it pushes the
+    /// complication with each new reading. Only when the token changed since it was last sent.
+    func reportWatchComplication() async throws {
+        let token = Storage.shared.watchComplicationPushToken.value
+        guard isConnected, offers("watchComplicationPush"), !token.isEmpty,
+              token != sentWatchComplicationToken.value,
+              let bundleId = Bundle.main.bundleIdentifier
+        else { return }
+        _ = try await send("PUT", "/v1/device/watchcomplication", body: [
+            "token": token,
+            "bundleId": bundleId + ".watchkitapp",
+        ])
+        await MainActor.run { sentWatchComplicationToken.value = token }
+        LogManager.shared.log(category: .hub, message: "Watch complication push token sent to the hub")
+    }
+
+    /// Fire-and-forget form of `reportWatchComplication`.
+    func reportWatchComplicationSoon() {
+        guard isConnected else { return }
+        Task {
+            do { try await reportWatchComplication() } catch {
+                LogManager.shared.log(category: .hub, message: "Hub watch complication report failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     /// Fire-and-forget form of `reportLiveActivity` for lifecycle callbacks.
@@ -1206,6 +1235,7 @@ final class HubClient {
         apnsKeyShared.value = false
         patientName.value = ""
         sentKeyFingerprint.value = ""
+        sentWatchComplicationToken.value = ""
         unrecognizedByHub.value = false
         HubSourceSync.shared.forget()
         adoptionPending.value = .none
@@ -1259,6 +1289,7 @@ final class HubClient {
         do {
             try await registerApns()
             try await reportLiveActivity()
+            try await reportWatchComplication()
             try await uploadClientSettings()
             if isHubMode || alarmsPending.value {
                 try await applyHubDisabledAlarms()

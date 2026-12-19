@@ -138,6 +138,8 @@ class Storage {
     /// Activities that were running when a different build launched.
     var laCarriedOverActivityIds = StorageValue<[String]>(key: "laCarriedOverActivityIds", defaultValue: [])
     var laPushToStartToken = StorageValue<String>(key: "laPushToStartToken", defaultValue: "")
+    /// The watch's BG complication push token (watchOS 26 and later), for LF Hub.
+    var watchComplicationPushToken = StorageValue<String>(key: "watchComplicationPushToken", defaultValue: "")
     var laLastPushToStartAt = StorageValue<TimeInterval>(key: "laLastPushToStartAt", defaultValue: 0)
     var laPushToStartBackoff = StorageValue<TimeInterval>(key: "laPushToStartBackoff", defaultValue: 0)
 
