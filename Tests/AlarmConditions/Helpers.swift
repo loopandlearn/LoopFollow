@@ -29,6 +29,15 @@ extension Alarm {
         return alarm
     }
 
+    static func missedBolus(delay: Int = 15, prebolus: Int = 15, minBolus: Double = 0.1, minCarbs: Double = 4) -> Self {
+        var alarm = Alarm(type: .missedBolus)
+        alarm.monitoringWindow = delay
+        alarm.predictiveMinutes = prebolus
+        alarm.delta = minBolus
+        alarm.threshold = minCarbs
+        return alarm
+    }
+
     static func low(belowBG: Double?, predictiveMinutes: Int? = nil, persistentMinutes: Int? = nil) -> Self {
         var alarm = Alarm(type: .low)
         alarm.belowBG = belowBG
@@ -41,6 +50,18 @@ extension Alarm {
         var alarm = Alarm(type: .fastDrop)
         alarm.delta = delta
         alarm.monitoringWindow = window
+        return alarm
+    }
+
+    static func tempTargetEnd(warnBefore: Int? = nil) -> Self {
+        var alarm = Alarm(type: .tempTargetEnd)
+        alarm.predictiveMinutes = warnBefore
+        return alarm
+    }
+
+    static func overrideEnd(warnBefore: Int? = nil) -> Self {
+        var alarm = Alarm(type: .overrideEnd)
+        alarm.predictiveMinutes = warnBefore
         return alarm
     }
 }
@@ -102,8 +123,9 @@ extension AlarmData {
 
     /// Builds an `AlarmData` from a list of glucose values ordered **oldest →
     /// newest** (the same order the app stores them; `bgReadings.last` is the most
-    /// recent reading). Readings are spaced 5 minutes apart ending now.
-    static func withReadings(_ sgvs: [Int]) -> Self {
+    /// recent reading). Readings are spaced 5 minutes apart ending now. `mmol`
+    /// sets the unit the BG alarms compare in; `nil` uses the selected unit.
+    static func withReadings(_ sgvs: [Int], mmol: Bool? = nil) -> Self {
         let now = Date()
         let last = sgvs.count - 1
         let readings = sgvs.enumerated().map { offset, sgv in
@@ -130,7 +152,8 @@ extension AlarmData {
             latestPumpBattery: nil,
             batteryHistory: [],
             recentCarbs: [],
-            dbSizePercentage: nil
+            dbSizePercentage: nil,
+            mmol: mmol
         )
     }
 
@@ -160,7 +183,42 @@ extension AlarmData {
         )
     }
 
-    static func withCarbs(_ carbs: [CarbSample]) -> Self {
+    static func withEnds(
+        latestTempTargetStart: TimeInterval? = nil,
+        latestTempTargetEnd: TimeInterval? = nil,
+        activeTempTargetEnd: TimeInterval? = nil,
+        latestOverrideStart: TimeInterval? = nil,
+        latestOverrideEnd: TimeInterval? = nil,
+        activeOverrideEnd: TimeInterval? = nil
+    ) -> Self {
+        AlarmData(
+            bgReadings: [],
+            predictionData: [],
+            expireDate: nil,
+            lastLoopTime: nil,
+            latestOverrideStart: latestOverrideStart,
+            latestOverrideEnd: latestOverrideEnd,
+            latestTempTargetStart: latestTempTargetStart,
+            latestTempTargetEnd: latestTempTargetEnd,
+            activeOverrideEnd: activeOverrideEnd,
+            activeTempTargetEnd: activeTempTargetEnd,
+            recBolus: nil,
+            COB: nil,
+            sageInsertTime: nil,
+            pumpInsertTime: nil,
+            latestPumpVolume: nil,
+            IOB: nil,
+            recentBoluses: [],
+            latestBattery: nil,
+            latestBatteryIsCharging: nil,
+            latestPumpBattery: nil,
+            batteryHistory: [],
+            recentCarbs: [],
+            dbSizePercentage: nil
+        )
+    }
+
+    static func withCarbs(_ carbs: [CarbSample], boluses: [BolusEntry] = []) -> Self {
         AlarmData(
             bgReadings: [],
             predictionData: [],
@@ -176,7 +234,7 @@ extension AlarmData {
             pumpInsertTime: nil,
             latestPumpVolume: nil,
             IOB: nil,
-            recentBoluses: [],
+            recentBoluses: boluses,
             latestBattery: nil,
             latestBatteryIsCharging: nil,
             latestPumpBattery: nil,

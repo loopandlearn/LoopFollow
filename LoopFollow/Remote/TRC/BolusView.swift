@@ -12,8 +12,6 @@ struct BolusView: View {
     @ObservedObject private var maxBolus = Storage.shared.maxBolus
     @ObservedObject private var bolusIncrement = Storage.shared.bolusIncrement
 
-    @ObservedObject private var deviceRecBolus = Observable.shared.deviceRecBolus
-    @ObservedObject private var enactedOrSuggested = Observable.shared.enactedOrSuggested
     @ObservedObject private var quickPickBoluses = QuickPickBolusesManager.shared
 
     @FocusState private var bolusFieldIsFocused: Bool
@@ -22,6 +20,8 @@ struct BolusView: View {
     @State private var alertMessage: String? = nil
     @State private var isLoading = false
     @State private var statusMessage: String? = nil
+    /// The treatments marker from when this screen opened.
+    @State private var origin = RemoteCommandOrigin.phoneScreenAppeared()
 
     private let pushNotificationManager = PushNotificationManager()
 
@@ -143,6 +143,7 @@ struct BolusView: View {
                 .navigationTitle("Bolus")
                 .navigationBarTitleDisplayMode(.inline)
             }
+            .remoteCommandOrigin($origin)
             .onAppear {
                 quickPickBoluses.refresh(
                     stepIncrement: stepU,
@@ -203,8 +204,8 @@ struct BolusView: View {
                         title: Text("Old Calculation Warning"),
                         message: Text(alertMessage ?? ""),
                         primaryButton: .default(Text("Use Anyway")) {
-                            if let rec = deviceRecBolus.value {
-                                applyRecommendedBolus(rec)
+                            if let rec = RecommendedBolus.current() {
+                                applyRecommendedBolus(rec.units)
                             }
                         },
                         secondaryButton: .cancel()
@@ -220,10 +221,10 @@ struct BolusView: View {
 
     @ViewBuilder
     private func recommendedBlocks(now: Date) -> some View {
-        if let rec = deviceRecBolus.value,
-           let t = enactedOrSuggested.value
-        {
-            let ageSec = max(0, now.timeIntervalSince1970 - t)
+        // The TimelineView redraws this every second, so a new loop cycle or bolus shows up here.
+        if let recommended = RecommendedBolus.current() {
+            let rec = recommended.units
+            let ageSec = max(0, now.timeIntervalSince1970 - recommended.at)
 
             if ageSec < 12 * 60 {
                 let maxU = maxBolus.value.doubleValue(for: .internationalUnit())
@@ -314,7 +315,7 @@ struct BolusView: View {
 
     private func sendBolus() {
         isLoading = true
-        pushNotificationManager.sendBolusPushNotification(bolusAmount: bolusAmount) { success, errorMessage in
+        pushNotificationManager.sendBolusPushNotification(bolusAmount: bolusAmount, origin: origin) { success, errorMessage in
             DispatchQueue.main.async {
                 isLoading = false
                 if success {

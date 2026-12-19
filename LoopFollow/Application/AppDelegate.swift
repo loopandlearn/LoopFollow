@@ -10,7 +10,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         LogManager.shared.log(category: .general, message: "App started")
-        LogManager.shared.cleanupOldLogs()
+        ExitDiagnostics.shared.start()
+        HubClient.shared.observeChanges()
+        HubAlarmSnoozeBridge.shared.setHandler { @MainActor alarmID in
+            let known = Storage.shared.alarms.value.contains(where: { $0.id == alarmID })
+            LogManager.shared.log(category: .alarm, message: "System alarm snooze tapped for \(alarmID) (known=\(known), current=\(Observable.shared.currentAlarm.value?.uuidString ?? "nil"))")
+            guard known else { return }
+            Observable.shared.currentAlarm.value = alarmID
+            AlarmManager.shared.performSnooze()
+        }
 
         // Notification and calendar permissions are no longer requested here.
         // They're deferred to the moment the user opts into the feature that
@@ -49,11 +57,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             }
         }
 
-        let action = UNNotificationAction(identifier: "OPEN_APP_ACTION", title: "Open App", options: .foreground)
-        let category = UNNotificationCategory(identifier: BackgroundAlertIdentifier.categoryIdentifier, actions: [action], intentIdentifiers: [], options: [])
-        UNUserNotificationCenter.current().setNotificationCategories([category])
+        AlarmManager.registerNotificationCategories()
 
         UNUserNotificationCenter.current().delegate = self
+
+        WatchSessionManager.shared.activate()
 
         // Only spin up Bluetooth if the user has chosen a BLE-based background
         // refresh. Initializing BLEManager creates a CBCentralManager, which
@@ -76,15 +84,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // window — poisoned defaults would discard real history. Runs synchronously
         // on a normal launch.
         StorageReadiness.whenReady {
-            // SHA change fires an immediate ping (the scheduler can't notice an app
-            // update); otherwise the 24h scheduler handles cadence. See Telemetry.swift.
-            TelemetryClient.shared.recordColdLaunch()
-            Task.detached {
-                if TelemetryClient.shared.buildShaChangedSinceLastSend() {
-                    await TelemetryClient.shared.maybeSend()
-                }
-                TelemetryClient.shared.scheduleRecurring()
-            }
+            TelemetryClient.shared.start()
         }
 
         return true
@@ -109,6 +109,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationWillTerminate(_: UIApplication) {
+        LogManager.shared.log(category: .general, message: "App will terminate (\(ExitDiagnostics.memoryDescription()))")
         #if !targetEnvironment(macCatalyst)
             LiveActivityManager.shared.endOnTerminate()
         #endif
@@ -121,6 +122,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         let tokenString = deviceToken.map { String(format: "%02.2hhx", $0) }.joined()
 
         Observable.shared.loopFollowDeviceToken.value = tokenString
+        Task { await HubClient.shared.sync() }
 
         LogManager.shared.log(category: .apns, message: "Successfully registered for remote notifications with token: \(LogRedactor.tail(tokenString))")
     }
@@ -134,6 +136,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
         let userInfoKeys = userInfo.keys.compactMap { $0 as? String }.sorted()
         LogManager.shared.log(category: .apns, message: "Received remote notification: keys=\(userInfoKeys)")
+        RemoteCommandTracker.shared.handleNotification(userInfo: userInfo)
 
         // Check if this is a response notification from Loop or Trio
         if let aps = userInfo["aps"] as? [String: Any] {
@@ -183,10 +186,19 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        RemoteCommandTracker.shared.handleNotification(userInfo: response.notification.request.content.userInfo)
+
         if response.actionIdentifier == "OPEN_APP_ACTION" {
             // Dismiss any presented modal/sheet so the user actually sees Home
             UIApplication.shared.topMost?.dismiss(animated: true)
             Observable.shared.selectedTabIndex.value = 0
+        }
+
+        if HubClient.shared.drivesAlarms || response.actionIdentifier == "snooze",
+           let hubAlarm = response.notification.request.content.userInfo["lfhubAlarmId"] as? String,
+           let alarmID = UUID(uuidString: hubAlarm)
+        {
+            HubClient.shared.adoptHubAlarm(alarmID)
         }
 
         if response.actionIdentifier == "snooze" {
@@ -218,8 +230,6 @@ extension Notification.Name {
 /// the window; this class only handles the events UIKit routes to the scene
 /// delegate instead of the application delegate.
 final class AppSceneDelegate: NSObject, UIWindowSceneDelegate {
-    private let speechSynthesizer = AVSpeechSynthesizer()
-
     /// A quick action used to cold-launch the app arrives in the connection
     /// options; windowScene(_:performActionFor:) is not called for that launch.
     func scene(_: UIScene, willConnectTo _: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
@@ -243,7 +253,9 @@ final class AppSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
         Storage.shared.speakBG.value.toggle()
         let message = Storage.shared.speakBG.value ? "BG Speak is now on" : "BG Speak is now off"
-        speechSynthesizer.speak(AVSpeechUtterance(string: message))
+        if SpeechOutput.shared.activateAudioSession() {
+            SpeechOutput.shared.speak(AVSpeechUtterance(string: message))
+        }
         return true
     }
 
@@ -267,17 +279,45 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void)
     {
         let content = notification.request.content
+        RemoteCommandTracker.shared.handleNotification(userInfo: content.userInfo)
         let userInfoKeys = content.userInfo.keys.compactMap { $0 as? String }.sorted()
         LogManager.shared.log(
             category: .general,
             message: "Will present notification: keys=\(userInfoKeys), interruption=\(content.interruptionLevel.rawValue), title=\(content.title.isEmpty ? "empty" : "set"), body=\(content.body.isEmpty ? "empty" : "set")"
         )
 
+        // The hub stopped an alarm: whether it still counts as sounding is the hub's to say.
+        if content.userInfo["lfhubStopAlarmId"] != nil {
+            Task { await HubClient.shared.refreshStatus() }
+        }
+
+        // A hub alarm ringing as a system alarm arrives passive; it still becomes the
+        // current alarm while the hub drives the alarms, so the in-app snooze acts on it.
+        if HubClient.shared.drivesAlarms,
+           let hubAlarm = content.userInfo["lfhubAlarmId"] as? String, let alarmID = UUID(uuidString: hubAlarm)
+        {
+            HubClient.shared.adoptHubAlarm(alarmID)
+        }
+
         // Suppress notifications iOS routes here that we never intended to surface:
         // the Live Activity push-to-start uses interruption-level: passive with empty
         // title/body and must not produce a banner or sound when LF is foregrounded.
+        // The hub's badge push is also silent, so only its badge is applied.
         if content.interruptionLevel == .passive || (content.title.isEmpty && content.body.isEmpty) {
-            completionHandler([])
+            completionHandler(content.badge != nil ? [.badge] : [])
+            return
+        }
+
+        // The hub's Speak BG: the app on screen shows the reading, so only the speech plays.
+        if content.userInfo["lfhubSpeak"] != nil {
+            completionHandler([.sound, .list])
+            return
+        }
+
+        // Loop's and Trio's replies to remote commands stay in Notification Center to be read later.
+        // Alarms are handled on screen, and a listed alarm's snooze action would act on the current alarm.
+        if content.userInfo["command_status"] != nil {
+            completionHandler([.banner, .list, .sound, .badge])
             return
         }
 

@@ -17,6 +17,8 @@ final class OnboardingViewModel: ObservableObject {
         case nightscout
         case dexcom
         case copyFromPhone
+        /// Join a family's LF Hub with an invite; the hub brings the data source.
+        case hub
     }
 
     /// A single recommended alarm offered on the alarms phase. Display fields are
@@ -56,6 +58,9 @@ final class OnboardingViewModel: ObservableObject {
     /// succeeds, so the connect phase can be considered complete.
     @Published var didImportSettings = false
 
+    /// How this phone joined a family's LF Hub, once it has.
+    @Published var hubJoin: HubClient.Join?
+
     /// Whether the notification permission is still undecided. The notifications
     /// phase is only shown when it is — there's no point prompting someone who has
     /// already granted or denied it (iOS won't show the prompt again anyway).
@@ -70,11 +75,6 @@ final class OnboardingViewModel: ObservableObject {
     private let onClose: () -> Void
     private var cancellables = Set<AnyCancellable>()
 
-    /// Whether to show the in-flow telemetry consent phase. Captured once at
-    /// launch so the decision the phase records doesn't remove it from under the
-    /// navigation while the user is still on it.
-    private let includeTelemetryStep: Bool
-
     /// Alarm types the user already has, captured at launch. Onboarding only
     /// offers recommended alarms whose type the user doesn't already own, so a
     /// returning user is helped to add new ones without touching their existing
@@ -83,7 +83,6 @@ final class OnboardingViewModel: ObservableObject {
 
     init(onClose: @escaping () -> Void) {
         self.onClose = onClose
-        includeTelemetryStep = !Storage.shared.telemetryConsentDecisionMade.value
         existingAlarmTypes = Set(Storage.shared.alarms.value.map(\.type))
         let hasNightscout = !Storage.shared.url.value.isEmpty
         let hasDexcom = !Storage.shared.shareUserName.value.isEmpty
@@ -122,7 +121,7 @@ final class OnboardingViewModel: ObservableObject {
     var canProceed: Bool {
         switch step {
         case .welcome, .overview, .units, .generalAlarms, .alarms,
-             .tabOrder, .notifications, .telemetry, .completion:
+             .tabOrder, .notifications, .hubPermissions, .completion:
             return true
         case .dataSource:
             return dataSource != nil
@@ -131,6 +130,7 @@ final class OnboardingViewModel: ObservableObject {
             case .nightscout: return nightscoutViewModel.isConnected || nightscoutViewModel.provisionedTokenPending
             case .dexcom: return dexcomViewModel.canVerifyProceed
             case .copyFromPhone: return didImportSettings
+            case .hub: return hubJoin != nil
             case .none: return false
             }
         }
@@ -170,8 +170,8 @@ final class OnboardingViewModel: ObservableObject {
         var steps: [OnboardingStep] = [.welcome, .overview]
 
         // Already set up and nothing to add — the overview is the last stop, with
-        // a "Done" that finishes. Notification/telemetry consent is still handled
-        // after dismissal, the same as when skipping.
+        // a "Done" that finishes. The notification request is still handled after
+        // dismissal, the same as when skipping.
         if hasNothingToSetUp {
             return steps
         }
@@ -182,6 +182,19 @@ final class OnboardingViewModel: ObservableObject {
             steps.append(contentsOf: [.dataSource, .connect])
         }
 
+        // Joining a family hub brings the data source, and a replaced or copied phone's
+        // alarms and settings; one permissions phase covers what the hub needs.
+        if dataSource == .hub {
+            if hubJoin == nil || hubJoin == .new {
+                steps.append(.units)
+                if alarmsOffered {
+                    steps.append(contentsOf: [.generalAlarms, .alarms])
+                }
+            }
+            steps.append(contentsOf: [.hubPermissions, .completion])
+            return steps
+        }
+
         steps.append(.units)
         if alarmsOffered {
             steps.append(contentsOf: [.generalAlarms, .alarms])
@@ -189,9 +202,6 @@ final class OnboardingViewModel: ObservableObject {
         steps.append(.tabOrder)
         if notificationsUndecided {
             steps.append(.notifications)
-        }
-        if includeTelemetryStep {
-            steps.append(.telemetry)
         }
         steps.append(.completion)
         return steps
@@ -276,7 +286,9 @@ final class OnboardingViewModel: ObservableObject {
     /// Finish setup: seed selected alarms, mark units/onboarding complete, and
     /// kick a refresh so the home screen loads data immediately.
     func finish() {
-        persistSeededAlarms()
+        if activeSteps.contains(.alarms) {
+            persistSeededAlarms()
+        }
         Storage.shared.hasConfiguredUnits.value = true
         Storage.shared.hasCompletedOnboarding.value = true
         onClose()
@@ -369,14 +381,12 @@ final class OnboardingViewModel: ObservableObject {
                  detail: "Reminds you when the CGM sensor is due.",
                  requiresNightscout: true)
             {
-                $0.threshold = 10
                 $0.activeOption = .day
             },
             seed(.pumpChange, title: "Pump change",
                  detail: "Reminds you when the pump site is due.",
                  requiresNightscout: true)
             {
-                $0.threshold = 3
                 $0.activeOption = .day
             },
             seed(.pump, title: "Pump insulin",

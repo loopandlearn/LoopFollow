@@ -9,6 +9,9 @@ struct RemoteSettingsView: View {
     @ObservedObject var viewModel: RemoteSettingsViewModel
     @ObservedObject private var device = Storage.shared.device
     @ObservedObject var bolusIncrement = Storage.shared.bolusIncrement
+    @ObservedObject private var watchRemoteCommands = Storage.shared.watchRemoteCommands
+    @ObservedObject private var loopLollipopAbsorptionMinutes = Storage.shared.loopLollipopAbsorptionMinutes
+    @ObservedObject private var loopMaxFutureCarbHours = Storage.shared.loopMaxFutureCarbHours
 
     @State private var showAlert: Bool = false
     @State private var alertType: AlertType? = nil
@@ -89,10 +92,35 @@ struct RemoteSettingsView: View {
                 }
             }
 
+            if viewModel.remoteType == .loopAPNS {
+                Section(
+                    header: Text("Meal Settings"),
+                    footer: Text("Absorption time set by the 🍭 button when entering carbs. Loop's own default is 30 min; use 2 hr if Loop is built with the 2hlollipop customization.\n\nHow far ahead carbs can be entered. Loop accepts up to 1 hr; use 4 hr if Loop is built with the future_carbs_4h customization.")
+                ) {
+                    Picker("🍭 Absorption Time", selection: $loopLollipopAbsorptionMinutes.value) {
+                        ForEach(Array(stride(from: 30, through: 180, by: 30)), id: \.self) { minutes in
+                            Text(Self.absorptionText(minutes: minutes)).tag(minutes)
+                        }
+                    }
+                    Picker("Max Future Carbs", selection: $loopMaxFutureCarbHours.value) {
+                        ForEach(1 ... 4, id: \.self) { hours in
+                            Text("\(hours) hr").tag(hours)
+                        }
+                    }
+                }
+            }
+
             // MARK: - Guardrails Section (shown for both TRC and Loop)
 
             if viewModel.remoteType == .trc || viewModel.remoteType == .loopAPNS {
                 guardrailsSection
+
+                Section(
+                    header: Text("Apple Watch"),
+                    footer: Text("Commands from the LoopFollow watch app are sent by this iPhone, with the same guardrails as here. The iPhone must be within reach of the watch.")
+                ) {
+                    Toggle("Allow Commands from Apple Watch", isOn: $watchRemoteCommands.value)
+                }
             }
 
             if !Storage.shared.bolusIncrementDetected.value {
@@ -235,17 +263,6 @@ struct RemoteSettingsView: View {
                     .buttonStyle(.borderedProminent)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
-
-                    HStack {
-                        Text("Environment")
-                        Spacer()
-                        Toggle("Production", isOn: $viewModel.productionEnvironment)
-                            .toggleStyle(SwitchToggleStyle())
-                    }
-
-                    Text("Production is used for browser builders and should be switched off for Xcode builders")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
                 }
 
                 if let errorMessage = viewModel.loopAPNSErrorMessage, !errorMessage.isEmpty {
@@ -258,6 +275,7 @@ struct RemoteSettingsView: View {
 
                 Section(header: Text("Debug / Info")) {
                     Text("Device Token: \(Storage.shared.deviceToken.value)")
+                    Text("APNS Environment: \(Storage.shared.productionEnvironment.value ? "Production" : "Development")")
                     Text("Bundle ID: \(Storage.shared.bundleId.value)")
 
                     if let otpCode = TOTPGenerator.extractOTPFromURL(Storage.shared.loopAPNSQrCodeURL.value) {
@@ -380,6 +398,14 @@ struct RemoteSettingsView: View {
         // If isEnabled is false, user can see the row but not tap it.
         .disabled(!isEnabled)
         .foregroundColor(isEnabled ? .primary : .gray)
+    }
+
+    private static func absorptionText(minutes: Int) -> String {
+        let hours = minutes / 60
+        let remainder = minutes % 60
+        if hours == 0 { return "\(remainder) min" }
+        if remainder == 0 { return "\(hours) hr" }
+        return "\(hours) hr \(remainder) min"
     }
 
     // MARK: - Validation Error Handler

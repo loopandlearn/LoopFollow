@@ -13,6 +13,7 @@ struct MainHomeView: View {
 
     @ObservedObject var showSmallGraph = Storage.shared.showSmallGraph
     @ObservedObject var showStats = Storage.shared.showStats
+    @ObservedObject var showTIRBand = Storage.shared.showTIRBand
     @ObservedObject var hideInfoTable = Storage.shared.hideInfoTable
     @ObservedObject var smallGraphHeight = Storage.shared.smallGraphHeight
     @ObservedObject var url = Storage.shared.url
@@ -21,6 +22,10 @@ struct MainHomeView: View {
 
     var onRefresh: (() -> Void)?
     var onStatsTap: (() -> Void)?
+    var onHubBannerTap: (() -> Void)?
+
+    /// The BG display's height, which the info table takes as its own.
+    @State private var bgDisplayHeight: CGFloat = 0
 
     private var timeZoneOverride: String? {
         guard graphTimeZoneEnabled.value,
@@ -34,21 +39,25 @@ struct MainHomeView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            HubStatusBanner { onHubBannerTap?() }
+
+            homeContent
+        }
+    }
+
+    private var homeContent: some View {
         VStack(spacing: 8) {
             // Top section: BG display + info table
             HStack(spacing: 10) {
                 BGDisplayView(onRefresh: onRefresh)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bgDisplayHeight = $0 }
 
                 if isNightscoutEnabled && !hideInfoTable.value {
                     InfoTableView(infoManager: infoManager, timeZoneOverride: timeZoneOverride)
                         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                         .frame(minWidth: 160, maxWidth: 250)
-                        .overlay(
-                            Rectangle()
-                                .fill(Color(UIColor.darkGray))
-                                .frame(width: 2),
-                            alignment: .leading
-                        )
+                        .frame(height: bgDisplayHeight)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -64,7 +73,11 @@ struct MainHomeView: View {
 
             // Statistics
             if showStats.value {
-                StatsDisplayView(model: statsModel, onTap: onStatsTap)
+                if showTIRBand.value {
+                    TIRBandView(model: statsModel, onTap: onStatsTap)
+                } else {
+                    StatsDisplayView(model: statsModel, onTap: onStatsTap)
+                }
             }
         }
         .padding(8)

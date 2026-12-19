@@ -36,6 +36,9 @@ class Observable {
     var predictionColor = ObservableValue<Color>(default: .purple)
 
     var currentAlarm = ObservableValue<UUID?>(default: nil)
+    /// Replaces the current alarm's name on screen when the firing needs its
+    /// own wording (e.g. an end alarm's early warning); nil shows the name.
+    var currentAlarmTitleOverride = ObservableValue<String?>(default: nil)
     var alarmSoundPlaying = ObservableValue<Bool>(default: false)
 
     var debug = ObservableValue<Bool>(default: false)
@@ -44,7 +47,18 @@ class Observable {
 
     var alertLastLoopTime = ObservableValue<TimeInterval?>(default: nil)
     var previousAlertLastLoopTime = ObservableValue<TimeInterval?>(default: nil)
+    /// The planned span of Trio's newest uploaded temp basal, see `LastLoopTime.trioRunningTemp`.
+    var trioRunningTemp = ObservableValue<ClosedRange<TimeInterval>?>(default: nil)
+    /// Trio's newest determination that kept the running temp basal, see `LastLoopTime.trioIdleCycle`.
+    var trioIdleCycle = ObservableValue<TimeInterval?>(default: nil)
+    /// Trio's newest enacted determination, see `LastLoopTime.trioEnactedTime`.
+    var trioEnactedTime = ObservableValue<TimeInterval?>(default: nil)
+    /// Trio's newest determination that asked for a temp basal, see `LastLoopTime.trioTempRequest`.
+    var trioTempRequest = ObservableValue<TimeInterval?>(default: nil)
     var deviceRecBolus = ObservableValue<Double?>(default: nil)
+    /// When the loop cycle behind `deviceRecBolus` ran. Unlike `alertLastLoopTime`,
+    /// a failed cycle, which keeps the previous recommendation, does not move it.
+    var deviceRecBolusAt = ObservableValue<TimeInterval?>(default: nil)
     var deviceBatteryLevel = ObservableValue<Double?>(default: nil)
     var deviceBatteryIsCharging = ObservableValue<Bool?>(default: nil)
     var pumpBatteryLevel = ObservableValue<Double?>(default: nil)
@@ -53,9 +67,18 @@ class Observable {
 
     var lastSentTOTP = ObservableValue<String?>(default: nil)
 
+    /// Greatest Nightscout `_id` in the latest treatments download; nil until one has loaded.
+    var treatmentsKnownThroughID = ObservableValue<String?>(default: nil)
+
     var loopFollowDeviceToken = ObservableValue<String>(default: "")
 
+    /// Saved profiles from the latest Loop or Trio profile upload; nil until one is loaded.
+    var therapyProfiles = ObservableValue<TherapyProfileSet?>(default: nil)
+
     var isNotLooping = ObservableValue<Bool>(default: false)
+
+    /// CGM state reported after the newest reading; nil while readings flow.
+    var cgmSensorState = ObservableValue<CGMSensorState?>(default: nil)
 
     /// Selected tab index used by SwiftUI TabView — set from MainViewController to switch tabs
     var selectedTabIndex = ObservableValue<Int>(default: 0)

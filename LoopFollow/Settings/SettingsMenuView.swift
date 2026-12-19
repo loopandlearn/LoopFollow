@@ -6,9 +6,14 @@ import UIKit
 
 struct SettingsMenuView: View {
     @ObservedObject private var nightscoutURL = Storage.shared.url
+    @ObservedObject private var backgroundRefreshType = Storage.shared.backgroundRefreshType
+    @ObservedObject private var hubConfirmed = HubClient.shared.hubConfirmed
 
     var body: some View {
         List {
+            if HubModeWarning.isShown {
+                Section { HubModeWarning() }
+            }
             ForEach(SettingsRoute.menuSections(nightscoutConfigured: !nightscoutURL.value.isEmpty), id: \.0) { section, routes in
                 Section(section.rawValue) {
                     ForEach(routes) { route in
@@ -53,6 +58,7 @@ enum SettingsRoute: Hashable, Identifiable {
     case units
     case nightscout, dexcom
     case backgroundRefresh
+    case hub
     case general, graph
     case tabSettings
     case infoDisplay
@@ -84,6 +90,7 @@ enum SettingsRoute: Hashable, Identifiable {
         case .units: return "Units and Metrics"
         case .tabSettings: return "Tabs"
         case .backgroundRefresh: return "Background Refresh"
+        case .hub: return "LF Hub"
         case .importExport: return "Import/Export"
         case .apn: return "APN"
         #if !targetEnvironment(macCatalyst)
@@ -108,6 +115,7 @@ enum SettingsRoute: Hashable, Identifiable {
         case .units: return "scalemass"
         case .tabSettings: return "rectangle.3.group"
         case .backgroundRefresh: return "arrow.clockwise"
+        case .hub: return "server.rack"
         case .importExport: return "square.and.arrow.down"
         case .apn: return "bell.and.waves.left.and.right"
         #if !targetEnvironment(macCatalyst)
@@ -129,6 +137,7 @@ enum SettingsRoute: Hashable, Identifiable {
         case .units: return ["mmol", "mgdl", "metrics"]
         case .infoDisplay: return ["info"]
         case .apn: return ["push", "notification"]
+        case .hub: return ["server", "hub", "alarm"]
         #if !targetEnvironment(macCatalyst)
             case .liveActivity: return ["dynamic island", "lock screen"]
         #endif
@@ -157,13 +166,15 @@ enum SettingsRoute: Hashable, Identifiable {
                 SettingsLeaf("Display App Badge", ["badge"]),
                 SettingsLeaf("Persistent Notification"),
                 SettingsLeaf("Appearance", ["dark mode", "light mode", "theme"]),
-                SettingsLeaf("Display Stats"),
                 SettingsLeaf("Display Small Graph"),
                 SettingsLeaf("Color BG Text"),
                 SettingsLeaf("Keep Screen Active", ["screen lock", "screenlock"]),
                 SettingsLeaf("Show Display Name"),
                 SettingsLeaf("Snoozer emoji"),
                 SettingsLeaf("Force portrait mode", ["orientation", "landscape"]),
+                SettingsLeaf("Display Stats", ["statistics"]),
+                SettingsLeaf("Stats Style", ["time in range band", "statistics box", "tir band", "progress bar"]),
+                SettingsLeaf("Stats Period", ["statistics period", "last 24 hours", "since midnight", "today", "midnight"]),
                 SettingsLeaf("Time Zone Override", ["timezone"]),
                 SettingsLeaf("Speak BG", ["voice", "speech"]),
                 SettingsLeaf("Send anonymous usage stats", ["telemetry", "diagnostics"]),
@@ -192,12 +203,15 @@ enum SettingsRoute: Hashable, Identifiable {
                 + InfoType.allCases.map { SettingsLeaf($0.name) }
         case .units: return [
                 SettingsLeaf("Glucose Unit"),
-                SettingsLeaf("Range Mode", ["tir", "titr", "time in range"]),
+                SettingsLeaf("Range Mode", ["tir", "titr", "ting", "time in range", "extended"]),
                 SettingsLeaf("Glycemic Metrics", ["hba1c", "ehba1c", "gmi"]),
                 SettingsLeaf("Variability", ["standard deviation", "cv"]),
             ]
         case .backgroundRefresh: return [
                 SettingsLeaf("Background Refresh Type", ["silent tune", "bluetooth", "rileylink", "omnipod", "heartbeat"]),
+            ]
+        case .hub: return [
+                SettingsLeaf("Send Test Alarm", ["alarm", "test"]),
             ]
         case .importExport: return [
                 SettingsLeaf("Scan QR Code to Import Settings", ["qr"]),
@@ -280,8 +294,13 @@ enum SettingsRoute: Hashable, Identifiable {
             app.append(.remote)
         }
 
+        var data: [SettingsRoute] = [.nightscout, .dexcom]
+        if HubClient.isSupported {
+            data.append(.hub)
+        }
+
         return [
-            (.data, [.nightscout, .dexcom]),
+            (.data, data),
             (.display, display),
             (.app, app),
             (.alarms, [.alarmSettings]),
@@ -298,6 +317,7 @@ enum SettingsRoute: Hashable, Identifiable {
         case .nightscout: NightscoutSettingsView(viewModel: .init())
         case .dexcom: DexcomSettingsView(viewModel: .init())
         case .backgroundRefresh: BackgroundRefreshSettingsView(viewModel: .init())
+        case .hub: HubSettingsView()
         case .general: GeneralSettingsView()
         case .graph: GraphSettingsView()
         case .tabSettings: TabCustomizationModal()

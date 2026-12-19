@@ -21,49 +21,15 @@ class PushNotificationManager {
         user = Storage.shared.user.value
         bundleId = Storage.shared.bundleId.value
 
-        let lfTeamId = BuildDetails.default.teamID ?? ""
-        let remoteTeamId = Storage.shared.teamId.value ?? ""
-        let sameTeam = !lfTeamId.isEmpty && !remoteTeamId.isEmpty && lfTeamId == remoteTeamId
-
-        if sameTeam || remoteTeamId.isEmpty {
-            apnsKey = Storage.shared.lfApnsKey.value
-            keyId = Storage.shared.lfKeyId.value
-            teamId = lfTeamId
-        } else {
-            apnsKey = Storage.shared.remoteApnsKey.value
-            keyId = Storage.shared.remoteKeyId.value
-            teamId = remoteTeamId
-        }
-    }
-
-    private func createReturnNotificationInfo() -> CommandPayload.ReturnNotificationInfo? {
-        let loopFollowDeviceToken = Observable.shared.loopFollowDeviceToken.value
-
-        guard !loopFollowDeviceToken.isEmpty else {
-            return nil
-        }
-
-        guard let loopFollowTeamID = BuildDetails.default.teamID, !loopFollowTeamID.isEmpty else {
-            LogManager.shared.log(category: .apns, message: "LoopFollow Team ID not found in BuildDetails.plist. Cannot create return notification info.")
-            return nil
-        }
-
-        let lfKeyId = Storage.shared.lfKeyId.value
-        let lfApnsKey = Storage.shared.lfApnsKey.value
-
-        guard !lfKeyId.isEmpty, !lfApnsKey.isEmpty else {
-            LogManager.shared.log(category: .apns, message: "Missing LoopFollow APNS credentials. Configure them in App Settings → APN.")
-            return nil
-        }
-
-        return CommandPayload.ReturnNotificationInfo(
-            productionEnvironment: BuildDetails.default.isTestFlightBuild(),
-            deviceToken: loopFollowDeviceToken,
-            bundleId: Bundle.main.bundleIdentifier ?? "",
-            teamId: loopFollowTeamID,
-            keyId: lfKeyId,
-            apnsKey: lfApnsKey
+        let resolved = RemoteSigningKey.resolve(
+            lfTeamID: BuildDetails.default.teamID ?? "",
+            remoteTeamID: Storage.shared.teamId.value ?? "",
+            lfKey: (Storage.shared.lfApnsKey.value, Storage.shared.lfKeyId.value),
+            remoteKey: (Storage.shared.remoteApnsKey.value, Storage.shared.remoteKeyId.value)
         )
+        apnsKey = resolved.key
+        keyId = resolved.keyID
+        teamId = resolved.teamID
     }
 
     func sendOverridePushNotification(override: ProfileManager.TrioOverride, completion: @escaping (Bool, String?) -> Void) {
@@ -72,9 +38,9 @@ class PushNotificationManager {
             commandType: .startOverride,
             timestamp: Date().timeIntervalSince1970,
             overrideName: override.name,
-            returnNotification: createReturnNotificationInfo()
+            returnNotification: ReturnNotificationInfo.loopFollow()
         )
-        sendEncryptedCommand(payload: payload, completion: completion)
+        sendEncryptedCommand(payload: payload, completion: RemoteCommandRefresh.following(.override, completion))
     }
 
     func sendCancelOverridePushNotification(completion: @escaping (Bool, String?) -> Void) {
@@ -83,21 +49,20 @@ class PushNotificationManager {
             commandType: .cancelOverride,
             timestamp: Date().timeIntervalSince1970,
             overrideName: nil,
-            returnNotification: createReturnNotificationInfo()
+            returnNotification: ReturnNotificationInfo.loopFollow()
         )
-        sendEncryptedCommand(payload: payload, completion: completion)
+        sendEncryptedCommand(payload: payload, completion: RemoteCommandRefresh.following(.override, completion))
     }
 
-    func sendBolusPushNotification(bolusAmount: HKQuantity, completion: @escaping (Bool, String?) -> Void) {
+    func sendBolusPushNotification(bolusAmount: HKQuantity, origin: RemoteCommandOrigin, completion: @escaping (Bool, String?) -> Void) {
         let bolusAmountDecimal = Decimal(bolusAmount.doubleValue(for: .internationalUnit()))
-        let payload = CommandPayload(
+        let payload = Self.bolusPayload(
             user: user,
-            commandType: .bolus,
-            timestamp: Date().timeIntervalSince1970,
             bolusAmount: bolusAmountDecimal,
-            returnNotification: createReturnNotificationInfo()
+            knownThroughID: origin.knownThroughID,
+            returnNotification: ReturnNotificationInfo.loopFollow()
         )
-        sendEncryptedCommand(payload: payload, completion: completion)
+        sendEncryptedCommand(payload: payload, completion: RemoteCommandRefresh.following(.bolus(units: bolusAmount.doubleValue(for: .internationalUnit())), completion))
     }
 
     func sendTempTargetPushNotification(target: HKQuantity, duration: HKQuantity, completion: @escaping (Bool, String?) -> Void) {
@@ -109,9 +74,9 @@ class PushNotificationManager {
             timestamp: Date().timeIntervalSince1970,
             target: targetValue,
             duration: durationValue,
-            returnNotification: createReturnNotificationInfo()
+            returnNotification: ReturnNotificationInfo.loopFollow()
         )
-        sendEncryptedCommand(payload: payload, completion: completion)
+        sendEncryptedCommand(payload: payload, completion: RemoteCommandRefresh.following(.tempTarget, completion))
     }
 
     func sendCancelTempTargetPushNotification(completion: @escaping (Bool, String?) -> Void) {
@@ -119,9 +84,9 @@ class PushNotificationManager {
             user: user,
             commandType: .cancelTempTarget,
             timestamp: Date().timeIntervalSince1970,
-            returnNotification: createReturnNotificationInfo()
+            returnNotification: ReturnNotificationInfo.loopFollow()
         )
-        sendEncryptedCommand(payload: payload, completion: completion)
+        sendEncryptedCommand(payload: payload, completion: RemoteCommandRefresh.following(.tempTarget, completion))
     }
 
     func sendMealPushNotification(
@@ -130,6 +95,7 @@ class PushNotificationManager {
         fat: HKQuantity,
         bolusAmount: HKQuantity,
         scheduledTime: Date?,
+        origin: RemoteCommandOrigin,
         completion: @escaping (Bool, String?) -> Void
     ) {
         func convertToOptionalInt(_ quantity: HKQuantity) -> Int? {
@@ -150,18 +116,252 @@ class PushNotificationManager {
             completion(false, "No nutrient data provided. At least one of carbs, fat, or protein must be greater than 0.")
             return
         }
-        let payload = CommandPayload(
+        let payload = Self.mealPayload(
             user: user,
-            commandType: .meal,
-            timestamp: Date().timeIntervalSince1970,
             bolusAmount: bolusAmountValue,
             carbs: carbsValue,
             protein: proteinValue,
             fat: fatValue,
             scheduledTime: scheduledTimeInterval,
-            returnNotification: createReturnNotificationInfo()
+            knownThroughID: origin.knownThroughID,
+            returnNotification: ReturnNotificationInfo.loopFollow()
+        )
+        sendEncryptedCommand(payload: payload, completion: RemoteCommandRefresh.following(
+            .meal(grams: Double(carbsValue ?? 0), bolus: bolusAmount.doubleValue(for: .internationalUnit())),
+            completion
+        ))
+    }
+
+    /// A bolus command with a command id of its own, so Trio enacts it at most once.
+    static func bolusPayload(
+        user: String,
+        bolusAmount: Decimal,
+        knownThroughID: String?,
+        returnNotification: ReturnNotificationInfo?,
+        now: Date = Date(),
+        commandID: String = UUID().uuidString
+    ) -> CommandPayload {
+        CommandPayload(
+            user: user,
+            commandType: .bolus,
+            timestamp: now.timeIntervalSince1970,
+            bolusAmount: bolusAmount,
+            commandID: commandID,
+            knownThroughID: knownThroughID,
+            returnNotification: returnNotification
+        )
+    }
+
+    /// A meal command with a command id of its own, so Trio enacts it at most once.
+    static func mealPayload(
+        user: String,
+        bolusAmount: Decimal?,
+        carbs: Int?,
+        protein: Int?,
+        fat: Int?,
+        scheduledTime: TimeInterval?,
+        knownThroughID: String?,
+        returnNotification: ReturnNotificationInfo?,
+        now: Date = Date(),
+        commandID: String = UUID().uuidString
+    ) -> CommandPayload {
+        CommandPayload(
+            user: user,
+            commandType: .meal,
+            timestamp: now.timeIntervalSince1970,
+            bolusAmount: bolusAmount,
+            carbs: carbs,
+            protein: protein,
+            fat: fat,
+            scheduledTime: scheduledTime,
+            commandID: commandID,
+            knownThroughID: knownThroughID,
+            returnNotification: returnNotification
+        )
+    }
+
+    /// Trio confirms edit/delete through a return notification, so LoopFollow's own APNs credentials are required.
+    func sendDeleteMealPushNotification(mealID: String, commandID: String, completion: @escaping (Bool, String?) -> Void) {
+        guard let returnNotification = ReturnNotificationInfo.loopFollow() else {
+            completion(false, Self.returnNotificationRequiredMessage)
+            return
+        }
+        let payload = CommandPayload(
+            user: user,
+            commandType: .deleteMeal,
+            timestamp: Date().timeIntervalSince1970,
+            commandID: commandID,
+            mealID: mealID,
+            returnNotification: returnNotification
         )
         sendEncryptedCommand(payload: payload, completion: completion)
+    }
+
+    func sendEditMealPushNotification(
+        mealID: String,
+        commandID: String,
+        carbs: Int,
+        fat: Int,
+        protein: Int,
+        scheduledTime: Date,
+        completion: @escaping (Bool, String?) -> Void
+    ) {
+        guard carbs >= 0, fat >= 0, protein >= 0, carbs > 0 || fat > 0 || protein > 0 else {
+            completion(false, "No nutrient data provided. At least one of carbs, fat, or protein must be greater than 0.")
+            return
+        }
+        guard let returnNotification = ReturnNotificationInfo.loopFollow() else {
+            completion(false, Self.returnNotificationRequiredMessage)
+            return
+        }
+        let payload = CommandPayload(
+            user: user,
+            commandType: .editMeal,
+            timestamp: Date().timeIntervalSince1970,
+            carbs: carbs,
+            protein: protein,
+            fat: fat,
+            scheduledTime: scheduledTime.timeIntervalSince1970,
+            commandID: commandID,
+            mealID: mealID,
+            returnNotification: returnNotification
+        )
+        sendEncryptedCommand(payload: payload, completion: completion)
+    }
+
+    private static let returnNotificationRequiredMessage = "Editing or deleting a meal needs LoopFollow's own APNS credentials so Trio can confirm the result. Configure them in App Settings → APN."
+    private static let profileReturnNotificationRequiredMessage = "Profile commands need LoopFollow's own APNS credentials so Trio can confirm the result. Configure them in App Settings → APN."
+
+    func sendProfileSwitchPushNotification(name: String, fingerprint: String, commandID: String, completion: @escaping (Bool, String?) -> Void) {
+        sendProfileCommand(commandType: .switchProfile, name: name, baseFingerprint: fingerprint, commandID: commandID, completion: completion)
+    }
+
+    /// Creates `name` when `originalName` is nil; otherwise updates `originalName`, which Trio only changes while
+    /// its values still have `baseFingerprint`.
+    func sendProfileSavePushNotification(
+        name: String,
+        originalName: String?,
+        baseFingerprint: String?,
+        values: TherapyProfileValues,
+        commandID: String,
+        completion: @escaping (Bool, String?) -> Void
+    ) {
+        sendProfileCommand(
+            commandType: .saveProfile,
+            name: name,
+            originalName: originalName,
+            baseFingerprint: baseFingerprint,
+            values: values,
+            commandID: commandID,
+            completion: completion
+        )
+    }
+
+    func sendProfileDeletePushNotification(name: String, fingerprint: String, commandID: String, completion: @escaping (Bool, String?) -> Void) {
+        sendProfileCommand(commandType: .deleteProfile, name: name, baseFingerprint: fingerprint, commandID: commandID, completion: completion)
+    }
+
+    /// Replaces Trio's scheduled switches, which Trio only does while its list has `baseFingerprint`.
+    func sendScheduledSwitchesSavePushNotification(
+        entries: [ScheduledProfileSwitch],
+        baseFingerprint: String,
+        commandID: String,
+        completion: @escaping (Bool, String?) -> Void
+    ) {
+        guard let returnNotification = ReturnNotificationInfo.loopFollow() else {
+            completion(false, Self.profileReturnNotificationRequiredMessage)
+            return
+        }
+        LogManager.shared.log(category: .apns, message: "Sending \(TRCCommandType.saveScheduledSwitches.rawValue) base=\(baseFingerprint) new=\(ScheduledProfileSwitch.fingerprint(entries))")
+        let payload = scheduledSwitchesPayload(entries: entries, baseFingerprint: baseFingerprint, commandID: commandID, returnNotification: returnNotification)
+        sendEncryptedCommand(payload: payload, tooLargeMessage: ScheduledSwitchesPushSize.tooLargeMessage, completion: completion)
+    }
+
+    /// The size of the push a scheduled switches save would send. Nil when it can not be built.
+    func scheduledSwitchesSavePushSize(entries: [ScheduledProfileSwitch], baseFingerprint: String) -> Int? {
+        guard let returnNotification = ReturnNotificationInfo.loopFollow() else { return nil }
+        let payload = scheduledSwitchesPayload(entries: entries, baseFingerprint: baseFingerprint, commandID: UUID().uuidString, returnNotification: returnNotification)
+        return try? encryptedBody(payload).count
+    }
+
+    private func scheduledSwitchesPayload(
+        entries: [ScheduledProfileSwitch],
+        baseFingerprint: String,
+        commandID: String,
+        returnNotification: ReturnNotificationInfo
+    ) -> CommandPayload {
+        CommandPayload(
+            user: user,
+            commandType: .saveScheduledSwitches,
+            timestamp: Date().timeIntervalSince1970,
+            commandID: commandID,
+            baseFingerprint: baseFingerprint,
+            scheduledSwitches: entries,
+            returnNotification: returnNotification
+        )
+    }
+
+    /// The size of the push a profile save would send. Nil when it can not be built.
+    func profileSavePushSize(name: String, originalName: String?, baseFingerprint: String?, values: TherapyProfileValues) -> Int? {
+        guard let returnNotification = ReturnNotificationInfo.loopFollow() else { return nil }
+        let payload = profilePayload(
+            commandType: .saveProfile,
+            name: name,
+            originalName: originalName,
+            baseFingerprint: baseFingerprint,
+            values: values,
+            commandID: UUID().uuidString,
+            returnNotification: returnNotification
+        )
+        return try? encryptedBody(payload).count
+    }
+
+    private func profilePayload(
+        commandType: TRCCommandType,
+        name: String,
+        originalName: String? = nil,
+        baseFingerprint: String?,
+        values: TherapyProfileValues? = nil,
+        commandID: String,
+        returnNotification: ReturnNotificationInfo
+    ) -> CommandPayload {
+        CommandPayload(
+            user: user,
+            commandType: commandType,
+            timestamp: Date().timeIntervalSince1970,
+            commandID: commandID,
+            profileName: name,
+            originalProfileName: originalName,
+            baseFingerprint: baseFingerprint,
+            profile: values,
+            returnNotification: returnNotification
+        )
+    }
+
+    private func sendProfileCommand(
+        commandType: TRCCommandType,
+        name: String,
+        originalName: String? = nil,
+        baseFingerprint: String?,
+        values: TherapyProfileValues? = nil,
+        commandID: String,
+        completion: @escaping (Bool, String?) -> Void
+    ) {
+        guard let returnNotification = ReturnNotificationInfo.loopFollow() else {
+            completion(false, Self.profileReturnNotificationRequiredMessage)
+            return
+        }
+        LogManager.shared.log(category: .apns, message: "Sending \(commandType.rawValue) base=\(baseFingerprint ?? "-")\(values.map { " new=\($0.fingerprint)" } ?? "")")
+        let payload = profilePayload(
+            commandType: commandType,
+            name: name,
+            originalName: originalName,
+            baseFingerprint: baseFingerprint,
+            values: values,
+            commandID: commandID,
+            returnNotification: returnNotification
+        )
+        sendEncryptedCommand(payload: payload, tooLargeMessage: values == nil ? nil : ProfilePushSize.tooLargeMessage, completion: completion)
     }
 
     private func validateCredentials() -> [String]? {
@@ -206,7 +406,25 @@ class PushNotificationManager {
         return keyLines.joined()
     }
 
-    private func sendEncryptedCommand(payload: CommandPayload, completion: @escaping (Bool, String?) -> Void) {
+    /// The push body: the payload encrypted with the shared secret.
+    private func encryptedBody(_ payload: CommandPayload) throws -> Data {
+        guard let messenger = SecureMessenger(sharedSecret: sharedSecret) else {
+            throw EncryptionError.invalidSharedSecret
+        }
+        let encryptedDataString = try messenger.encrypt(payload)
+        return try JSONEncoder().encode(EncryptedPushMessage(encryptedData: encryptedDataString, commandType: payload.commandType))
+    }
+
+    private enum EncryptionError: LocalizedError {
+        case invalidSharedSecret
+
+        var errorDescription: String? {
+            "Failed to initialize security module. Check shared secret."
+        }
+    }
+
+    /// `tooLargeMessage` explains a push over the APNs size limit; such a push is never sent.
+    private func sendEncryptedCommand(payload: CommandPayload, tooLargeMessage: ((Int) -> String)? = nil, completion: @escaping (Bool, String?) -> Void) {
         var missingFields = [String]()
         if sharedSecret.isEmpty { missingFields.append("sharedSecret") }
         if apnsKey.isEmpty { missingFields.append("apnsKey") }
@@ -230,105 +448,30 @@ class PushNotificationManager {
             return
         }
 
-        guard let url = constructAPNsURL() else {
-            let errorMessage = "Failed to construct APNs URL"
-            LogManager.shared.log(category: .apns, message: errorMessage)
-            completion(false, errorMessage)
-            return
-        }
-
-        guard let jwt = JWTManager.shared.getOrGenerateJWT(keyId: keyId, teamId: teamId, apnsKey: apnsKey) else {
-            let errorMessage = "Failed to generate JWT, please check that the token is correct."
-            LogManager.shared.log(category: .apns, message: errorMessage)
-            completion(false, errorMessage)
-            return
-        }
-
         do {
-            guard let messenger = SecureMessenger(sharedSecret: sharedSecret) else {
-                let errorMessage = "Failed to initialize security module. Check shared secret."
-                LogManager.shared.log(category: .apns, message: errorMessage)
-                completion(false, errorMessage)
+            let body = try encryptedBody(payload)
+            if let tooLargeMessage, body.count > APNSDelivery.maxPayloadBytes {
+                LogManager.shared.log(category: .apns, message: "Command not sent: \(body.count) bytes")
+                completion(false, tooLargeMessage(body.count))
                 return
             }
 
-            let encryptedDataString = try messenger.encrypt(payload)
-            let finalMessage = EncryptedPushMessage(encryptedData: encryptedDataString, commandType: payload.commandType)
-
-            var request = URLRequest(url: url)
-            request.httpMethod = "POST"
-            request.setValue("bearer \(jwt)", forHTTPHeaderField: "authorization")
-            request.setValue("application/json", forHTTPHeaderField: "content-type")
-            request.setValue("10", forHTTPHeaderField: "apns-priority")
-            request.setValue("600", forHTTPHeaderField: "apns-expiration")
-            request.setValue(bundleId, forHTTPHeaderField: "apns-topic")
-            request.setValue("alert", forHTTPHeaderField: "apns-push-type")
-            request.setValue(payload.commandType.rawValue, forHTTPHeaderField: "apns-collapse-id")
-
-            request.httpBody = try JSONEncoder().encode(finalMessage)
-
-            let task = URLSession.shared.dataTask(with: request) { data, response, error in
-                if let error = error {
-                    let errorMessage = "Failed to send push notification: \(error.localizedDescription)"
-                    LogManager.shared.log(category: .apns, message: errorMessage)
-                    completion(false, errorMessage)
-                    return
-                }
-
-                if let httpResponse = response as? HTTPURLResponse {
-                    LogManager.shared.log(category: .apns, message: "Push notification sent. Status code: \(httpResponse.statusCode)", isDebug: true)
-
-                    var responseBodyMessage = ""
-                    if let data = data, let responseBody = String(data: data, encoding: .utf8) {
-                        LogManager.shared.log(category: .apns, message: "Response body: \(responseBody)", isDebug: true)
-                        if let json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
-                           let reason = json["reason"] as? String
-                        {
-                            responseBodyMessage = reason
-                        }
-                    }
-
-                    switch httpResponse.statusCode {
-                    case 200:
-                        completion(true, nil)
-                    case 400:
-                        completion(false, "Bad request. The request was invalid or malformed. \(responseBodyMessage)")
-                    case 403:
-                        JWTManager.shared.invalidateCache()
-                        completion(false, "Authentication error. Check your certificate or authentication token. \(responseBodyMessage)")
-                    case 404:
-                        completion(false, "Invalid request: The :path value was incorrect. \(responseBodyMessage)")
-                    case 405:
-                        completion(false, "Invalid request: Only POST requests are supported. \(responseBodyMessage)")
-                    case 410:
-                        completion(false, "The device token is no longer active for the topic. \(responseBodyMessage)")
-                    case 413:
-                        completion(false, "Payload too large. The notification payload exceeded the size limit. \(responseBodyMessage)")
-                    case 429:
-                        completion(false, "Too many requests. \(responseBodyMessage)")
-                    case 500:
-                        completion(false, "Internal server error at APNs. \(responseBodyMessage)")
-                    case 503:
-                        completion(false, "Service unavailable. The server is temporarily unavailable. Try again later. \(responseBodyMessage)")
-                    default:
-                        completion(false, "Unexpected status code: \(httpResponse.statusCode). \(responseBodyMessage)")
-                    }
-                } else {
-                    completion(false, "Failed to get a valid HTTP response.")
-                }
-            }
-            task.resume()
-
+            APNSDelivery.send(
+                body: body,
+                deviceToken: deviceToken,
+                topic: bundleId,
+                production: productionEnvironment,
+                keyId: keyId,
+                teamId: teamId,
+                apnsKey: apnsKey,
+                expiration: "600",
+                collapseID: payload.apnsCollapseID,
+                completion: completion
+            )
         } catch {
             let errorMessage = "Failed to encode or encrypt push message: \(error.localizedDescription)"
             LogManager.shared.log(category: .apns, message: errorMessage)
             completion(false, errorMessage)
         }
-    }
-
-    private func constructAPNsURL() -> URL? {
-        let host = productionEnvironment ? "api.push.apple.com" : "api.sandbox.push.apple.com"
-        let urlString = "https://\(host)/3/device/\(deviceToken)"
-        return URL(string: urlString)
     }
 }
