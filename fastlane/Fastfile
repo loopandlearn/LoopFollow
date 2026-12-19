@@ -294,7 +294,8 @@ platform :ios do
     ])
 
     configure_bundle_id("Live Activity Extension", LA_IDENTIFIER, [
-      Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
+      Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS,
+      Spaceship::ConnectAPI::BundleIdCapability::Type::PUSH_NOTIFICATIONS
     ])
 
     configure_bundle_id("Notification Service", NOTIFICATION_SERVICE_IDENTIFIER, [
