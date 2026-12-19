@@ -86,8 +86,9 @@ private struct LockScreenFamilyAdaptiveView: View {
 
     var body: some View {
         if activityFamily == .small {
-            SmallFamilyView(snapshot: state.snapshot, isStale: isStale || state.snapshot.isStale())
-                .overlay(alignment: .bottom) { if hubStopped { NotUpdatingBadge(compact: true) } }
+            SmallFamilyView(snapshot: state.snapshot,
+                            isStale: isStale || state.snapshot.isStale(),
+                            hubStopped: hubStopped)
                 .activityBackgroundTint(Color.black.opacity(0.25))
         } else {
             LockScreenLiveActivityView(state: state)
@@ -126,6 +127,9 @@ private struct SmallFamilyMetrics {
 private struct SmallFamilyView: View {
     let snapshot: GlucoseSnapshot
     let isStale: Bool
+    /// LF Hub has stopped sending. The badge joins the status line when it is
+    /// showing, so the red update time stays visible next to it.
+    let hubStopped: Bool
 
     /// Unit label for the right slot — ISF appends "/U", other glucose slots
     /// use the plain glucose unit, non-glucose slots return nil.
@@ -161,11 +165,17 @@ private struct SmallFamilyView: View {
             // The stack needs the height whether or not the status line is showing.
             .padding(.vertical, usesTightLayout ? SmallFamilyMetrics.withStatusLine.verticalPadding : metrics.verticalPadding)
         }
+        .overlay(alignment: .bottom) {
+            if hubStopped, !showStatusLine {
+                NotUpdatingBadge(compact: true)
+            }
+        }
     }
 
     /// Wide CarPlay with the setting on: the stack takes the full height on the
     /// right, and the bottom row is just the update time, or the warning in its
-    /// place while not looping.
+    /// place while not looping. Once LF Hub stops, it is the update time and the
+    /// "Not updating" badge.
     private func tightLayout(metrics: SmallFamilyMetrics, showStatusLine: Bool, height: CGFloat) -> some View {
         HStack(alignment: .center, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
@@ -192,7 +202,9 @@ private struct SmallFamilyView: View {
 
     private var tightBottomRow: some View {
         Group {
-            if snapshot.isNotLooping {
+            if hubStopped {
+                SmallFamilyHubStopped(snapshot: snapshot, isStale: isStale)
+            } else if snapshot.isNotLooping {
                 SmallFamilyNotLooping()
             } else {
                 SmallFamilyUpdateTime(snapshot: snapshot, isStale: isStale)
@@ -242,7 +254,7 @@ private struct SmallFamilyView: View {
             }
 
             if showStatusLine {
-                SmallFamilyStatusLine(snapshot: snapshot, isStale: isStale)
+                SmallFamilyStatusLine(snapshot: snapshot, isStale: isStale, hubStopped: hubStopped)
                     .layoutPriority(1)
             }
         }
@@ -391,16 +403,35 @@ private struct SmallFamilyNotLooping: View {
     }
 }
 
-/// The update time, IOB and COB, or the warning in their place while not
-/// looping, then the running override if any. The override shrinks first, so
-/// the time and values stay on the narrowest surfaces.
-private struct SmallFamilyStatusLine: View {
+/// The update time and the "Not updating" badge, shown once LF Hub stops in
+/// place of values that are no longer current.
+private struct SmallFamilyHubStopped: View {
     let snapshot: GlucoseSnapshot
     let isStale: Bool
 
     var body: some View {
         HStack(spacing: 5) {
-            if snapshot.isNotLooping {
+            SmallFamilyUpdateTime(snapshot: snapshot, isStale: isStale)
+            NotUpdatingBadge(compact: true, verticalPadding: 0)
+                .fixedSize()
+        }
+    }
+}
+
+/// The update time, IOB and COB, or the warning in their place while not
+/// looping, then the running override if any. The override shrinks first, so
+/// the time and values stay on the narrowest surfaces. Once LF Hub stops, the
+/// line is the update time and the "Not updating" badge.
+private struct SmallFamilyStatusLine: View {
+    let snapshot: GlucoseSnapshot
+    let isStale: Bool
+    let hubStopped: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if hubStopped {
+                SmallFamilyHubStopped(snapshot: snapshot, isStale: isStale)
+            } else if snapshot.isNotLooping {
                 SmallFamilyNotLooping()
             } else {
                 SmallFamilyUpdateTime(snapshot: snapshot, isStale: isStale)
@@ -416,7 +447,7 @@ private struct SmallFamilyStatusLine: View {
                 }
             }
 
-            if let name = LAFormat.activeOverrideName(snapshot) {
+            if !hubStopped, let name = LAFormat.activeOverrideName(snapshot) {
                 SmallFamilyOverride(name: name, details: snapshot.overrideDetails())
             }
         }
@@ -554,13 +585,15 @@ private struct LockScreenLiveActivityView: View {
 /// Shown once an activity LF Hub updates is past its stale date: no update arrived in time.
 private struct NotUpdatingBadge: View {
     let compact: Bool
+    /// 0 inside the small view's status line, so the line keeps its height.
+    var verticalPadding: CGFloat = 2
 
     var body: some View {
         Text(compact ? "Not updating" : "Not updating — open LoopFollow")
             .font(.system(size: compact ? 10 : 12, weight: .bold, design: .rounded))
             .foregroundStyle(.white)
             .padding(.horizontal, 8)
-            .padding(.vertical, 2)
+            .padding(.vertical, verticalPadding)
             .background(Capsule().fill(Color(uiColor: UIColor.systemRed).opacity(0.9)))
     }
 }
