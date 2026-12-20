@@ -95,6 +95,30 @@ jobs:
         with:
           token: ${{ secrets.GH_PAT }}
 
+      # Fail loudly if the upstream branch does not exist. Without this check the sync
+      # action logs "fatal: couldn't find remote ref" and then reports "no new commits",
+      # so forks silently stop receiving updates (for example after Main was renamed to main).
+      - name: Verify upstream branch exists
+        if: |
+          steps.workflow-permission.outputs.has_permission == 'true' &&
+          vars.SCHEDULED_SYNC != 'false' && github.repository_owner != 'loopandlearn'
+        run: |
+          if git ls-remote --exit-code --heads "https://github.com/${UPSTREAM_REPO}.git" "refs/heads/${UPSTREAM_BRANCH}" > /dev/null; then
+            echo "Upstream branch '${UPSTREAM_BRANCH}' found in ${UPSTREAM_REPO}."
+            exit 0
+          fi
+
+          if [ "$UPSTREAM_BRANCH" = "Main" ]; then
+            message="The upstream branch 'Main' no longer exists in ${UPSTREAM_REPO}: it was renamed to 'main'. Your fork cannot receive updates until you rename your branch. In your fork, go to Settings → Branches (or the Branches page), rename 'Main' to 'main', then run this workflow again from the 'main' branch."
+          else
+            message="The upstream branch '${UPSTREAM_BRANCH}' does not exist in ${UPSTREAM_REPO}, so your fork cannot be synced. It may have been renamed or removed. Check the branches at https://github.com/${UPSTREAM_REPO}/branches, rename or switch your fork's branch to match, then run this workflow again."
+          fi
+
+          echo "::error::${message}"
+          echo "### :warning: Upstream branch not found" >> "$GITHUB_STEP_SUMMARY"
+          echo "${message}" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
       # This syncs any target branch to upstream branch of the same name
       - name: Sync upstream changes
         if: | # do not run the upstream sync action on the upstream repository
