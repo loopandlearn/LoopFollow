@@ -117,6 +117,7 @@ struct GeneralSettingsView: View {
                     Picker("Language", selection: $speakLanguage.value) {
                         Text("English").tag("en")
                         Text("French").tag("fr")
+                        Text("Greek").tag("el")
                         Text("Italian").tag("it")
                         Text("Slovak").tag("sk")
                         Text("Swedish").tag("sv")
