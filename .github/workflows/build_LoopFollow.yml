@@ -17,7 +17,7 @@ env:
 jobs:
   # use a single runner for these sequential steps
   check_status:
-    runs-on: ubuntu-26.04
+    runs-on: self-hosted
     name: Check status to decide whether to build
     permissions:
       contents: write
@@ -155,7 +155,7 @@ jobs:
   cancel_when_no_build:
     needs: check_status
     name: Cancel run when there is nothing to build
-    runs-on: ubuntu-26.04
+    runs-on: self-hosted
     permissions:
       actions: write
     if: |
@@ -190,7 +190,7 @@ jobs:
   build:
     name: Build
     needs: [check_certs, check_status]
-    runs-on: xcode-27
+    runs-on: self-hosted
     permissions:
       contents: write
     if:
