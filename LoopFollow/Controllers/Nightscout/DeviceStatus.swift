@@ -71,10 +71,23 @@ extension MainViewController {
     }
 
     // NS Device Status Response Processor
+    /// How long a watch battery report counts, as on Trio's side.
+    static let watchBatteryValidFor: TimeInterval = 3600
+
+    /// Clears the Watch Battery row once its report is over an hour old, also when no new device
+    /// status arrives (the phone stopped uploading). Called with each "min ago" update.
+    func expireWatchBattery(now: Date = Date()) {
+        guard let reportedAt = watchBatteryReportedAt,
+              now.timeIntervalSince(reportedAt) >= Self.watchBatteryValidFor
+        else { return }
+        watchBatteryReportedAt = nil
+        infoManager.clearInfoData(type: .watchBattery)
+    }
+
     func updateDeviceStatusDisplay(jsonDeviceStatus: [[String: AnyObject]]) {
         let previousIOBText = Observable.shared.iobText.value
         let previousDeviceWasLoop = Storage.shared.device.value == "Loop"
-        infoManager.clearInfoData(types: [.iob, .cob, .battery, .pump, .pumpBattery, .target, .isf, .carbRatio, .updated, .recBolus, .tdd, .smoothedBG])
+        infoManager.clearInfoData(types: [.iob, .cob, .battery, .pump, .pumpBattery, .target, .isf, .carbRatio, .updated, .recBolus, .tdd, .smoothedBG, .watchBattery])
 
         // For Loop, clear the current override here - For Trio, it is handled using treatments
         if Storage.shared.device.value == "Loop" {
@@ -210,6 +223,23 @@ extension MainViewController {
                 // store only the last 30 battery readings
                 if deviceBatteryData.count > 30 {
                     deviceBatteryData.removeFirst()
+                }
+            }
+
+            // Trio adds the Apple Watch's battery while the watch reported it within the last hour.
+            // LoopFollow checks the report's age too: when the phone stops uploading, the row
+            // clears an hour after the report (expireWatchBattery) instead of keeping the last level
+            // while the watch drains.
+            watchBatteryReportedAt = nil
+            if let watch = lastDeviceStatus?["watchBattery"] as? [String: AnyObject],
+               let level = (watch["battery"] as? NSNumber)?.doubleValue
+            {
+                let reportedAt = watch["timestamp"].flatMap { NightscoutUtils.parseDateValue($0) } ?? Date()
+                if Date().timeIntervalSince(reportedAt) < Self.watchBatteryValidFor {
+                    let charging = watch["isCharging"] as? Bool == true
+                    let text = (charging ? "⚡️ " : "") + String(format: "%.0f", level) + "%"
+                    infoManager.updateInfoData(type: .watchBattery, value: text, numericValue: level)
+                    watchBatteryReportedAt = reportedAt
                 }
             }
         }

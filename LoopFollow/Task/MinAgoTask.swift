@@ -13,6 +13,9 @@ extension MainViewController {
     }
 
     func minAgoTaskAction() {
+        DispatchQueue.main.async { [weak self] in
+            self?.expireWatchBattery()
+        }
         guard bgData.count > 0, let lastBG = bgData.last else {
             DispatchQueue.main.async {
                 Observable.shared.minAgoText.value = ""
