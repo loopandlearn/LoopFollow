@@ -68,22 +68,49 @@ struct ComplicationPacingTests {
         #expect(push(state(125), last: last, minutesSince: 91, now: at(2)))
     }
 
-    @Test func rangeChangeAndNewAlarmGoOutSooner() {
+    @Test func rangeChangeGoesOutSooner() {
         let last = state(120)
         #expect(push(state(65), last: last, minutesSince: 6, now: at(2)))
         #expect(push(state(190), last: last, minutesSince: 6, now: at(14)))
         #expect(!push(state(65), last: last, minutesSince: 3, now: at(2)))
+        // One reading after the last push, a few seconds short of 5 minutes, still goes out.
+        #expect(push(state(65), last: last, minutesSince: 4.7, now: at(2)))
+    }
+
+    @Test func alarmsDoNotPush() {
+        // The complication doesn't show alarms.
         let alarm = WatchAlarm(id: UUID(), name: "Low")
-        #expect(push(state(120, alarm: alarm), last: last, minutesSince: 6, now: at(2)))
-        // The same alarm still sounding is not news.
-        #expect(!push(state(120, alarm: alarm), last: state(120, alarm: alarm), minutesSince: 6, now: at(2)))
+        #expect(!push(state(120, alarm: alarm), last: state(120), minutesSince: 6, now: at(2)))
+    }
+
+    @Test func readingOnALimitIsInRange() {
+        // As GlucoseBand: 70 with a low limit of 70 is in range, so a following 64 is a change.
+        #expect(!ComplicationPacing.isUrgent(state(70), last: state(120)))
+        #expect(ComplicationPacing.isUrgent(state(64), last: state(70)))
+        #expect(!ComplicationPacing.isUrgent(state(180), last: state(120)))
+    }
+
+    @Test func hoveringOnALimitDoesNotPushEachCrossing() {
+        // Low at the last push: back to 72 is not out of low yet, 76 is.
+        #expect(!ComplicationPacing.isUrgent(state(72), last: state(66)))
+        #expect(ComplicationPacing.isUrgent(state(76), last: state(66)))
+        // High at the last push: 177 stays high, 174 is back in range.
+        #expect(!ComplicationPacing.isUrgent(state(177), last: state(190)))
+        #expect(ComplicationPacing.isUrgent(state(174), last: state(190)))
+    }
+
+    @Test func dayGapIsNotRoundedUpToTheNextReading() {
+        // About 25.5 minutes by day: the reading at 25 minutes and some seconds goes out.
+        #expect(push(state(125), last: state(120), minutesSince: 25.2, now: at(14)))
     }
 
     @Test func reserveIsKeptForUrgentPushes() {
         let last = state(120)
         #expect(!push(state(125), last: last, minutesSince: 120, now: at(14), remaining: ComplicationPacing.reserve))
-        #expect(push(state(60), last: last, minutesSince: 6, now: at(14), remaining: 1))
-        #expect(!push(state(60), last: last, minutesSince: 6, now: at(14), remaining: 0))
+        // From the reserve, urgent pushes are 15 minutes apart.
+        #expect(!push(state(60), last: last, minutesSince: 6, now: at(14), remaining: 1))
+        #expect(push(state(60), last: last, minutesSince: 15, now: at(14), remaining: 1))
+        #expect(!push(state(60), last: last, minutesSince: 30, now: at(14), remaining: 0))
     }
 
     @Test func dayAcrossMidnight() {

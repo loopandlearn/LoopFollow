@@ -68,10 +68,7 @@ final class WatchSession: NSObject, ObservableObject {
     /// The complication fetches on its own too, and may have stored a newer reading
     /// while the app was not running.
     private func adoptStoredIfNewer() {
-        guard let stored = WatchStateStore.load(),
-              let newest = stored.snapshot?.updatedAt,
-              newest > (state?.snapshot?.updatedAt ?? .distantPast)
-        else { return }
+        guard let stored = WatchStateStore.load(), WatchStateMerge.hasNewerReading(stored, than: state) else { return }
         state = stored
     }
 
@@ -91,11 +88,11 @@ final class WatchSession: NSObject, ObservableObject {
         adoptStoredIfNewer()
         guard !isPhoneDataFresh || !isReadingCurrent else { return }
         if credentials?.phoneSleeps != true, session.activationState == .activated, session.isReachable {
-            let asked = lastPhoneBuiltAt
             requestState()
             try? await Task.sleep(nanoseconds: 8_000_000_000)
-            // The phone answered: what it has is the best there is.
-            guard lastPhoneBuiltAt == asked, !isPhoneDataFresh || !isReadingCurrent else { return }
+            // An answer from the phone with an old reading doesn't end it: Nightscout or Dexcom
+            // may have a newer one (checked at most every 3 minutes while the phone's state is recent).
+            guard !isPhoneDataFresh || !isReadingCurrent else { return }
         }
         guard let credentials, credentials.hasDataSource else {
             LogManager.shared.log(category: .general, message: "Data is stale, but the watch has no data source credentials yet")
@@ -103,15 +100,12 @@ final class WatchSession: NSObject, ObservableObject {
         }
         let interval = isPhoneDataFresh ? Self.readingCheckInterval : Self.standaloneInterval
         guard Date().timeIntervalSince(lastStandaloneAttempt) >= interval else { return }
-        guard var fetched = await fetchStandalone(credentials) else { return }
-        if isPhoneDataFresh {
-            // The phone's state has more than the watch's own fetch, so only a newer
-            // reading replaces it, and the phone's alarm stays shown.
-            let shown = state?.snapshot?.updatedAt ?? .distantPast
-            guard let newest = fetched.snapshot?.updatedAt, newest > shown else { return }
-            fetched.alarm = state?.alarm
-        }
-        store(fetched)
+        guard let fetched = await fetchStandalone(credentials) else { return }
+        // The fetch took seconds: build on what is there now (the phone or the complication may
+        // have stored a newer state meanwhile), not on the state from before it.
+        adoptStoredIfNewer()
+        guard let merged = WatchStateMerge.adoptFetched(fetched, into: state, now: Date()) else { return }
+        store(merged)
     }
 
     private func fetchStandalone(_ credentials: WatchCredentials) async -> WatchState? {
@@ -281,7 +275,9 @@ final class WatchSession: NSObject, ObservableObject {
     private func applyFromPhone(_ data: Data) {
         guard let incoming = WatchState.decode(data), incoming.builtAt > lastPhoneBuiltAt else { return }
         lastPhoneBuiltAt = incoming.builtAt
-        store(incoming)
+        // A newer reading the watch or the complication fetched stays: the phone's state may predate it.
+        adoptStoredIfNewer()
+        store(WatchStateMerge.adoptPhone(incoming, current: state))
     }
 
     private func store(_ incoming: WatchState) {
@@ -290,8 +286,9 @@ final class WatchSession: NSObject, ObservableObject {
         let complicationChanged = Self.complicationKey(incoming) != state.map(Self.complicationKey)
         state = incoming
         WatchStateStore.save(encoded)
-        // Widget reloads are budgeted, so only reload when something the complication shows has changed.
-        if complicationChanged {
+        // Widget reloads are budgeted, so only reload when something the complication shows has
+        // changed, or while the app is in the foreground, where they are not budgeted.
+        if complicationChanged || WKApplication.shared().applicationState == .active {
             WidgetCenter.shared.reloadAllTimelines()
         }
 

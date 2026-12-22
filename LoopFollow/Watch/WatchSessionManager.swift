@@ -18,8 +18,31 @@ final class WatchSessionManager: NSObject {
     private var lastSentState: WatchState?
     private var lastContextUpdate: Date = .distantPast
     private var lastSentCredentials: WatchCredentials?
-    private var lastComplicationTransfer: Date = .distantPast
-    private var lastComplicationState: WatchState?
+    /// The last complication push and its state, kept across restarts of the app: otherwise the
+    /// first reading after each restart counted as urgent and could spend the reserve.
+    private var lastComplicationTransfer: Date {
+        get { UserDefaults.standard.object(forKey: Self.lastComplicationTransferKey) as? Date ?? .distantPast }
+        set { UserDefaults.standard.set(newValue, forKey: Self.lastComplicationTransferKey) }
+    }
+
+    private var lastComplicationState: WatchState? {
+        get { UserDefaults.standard.data(forKey: Self.lastComplicationStateKey).flatMap(WatchState.decode) }
+        set {
+            // Only what the pacing compares (the reading, its unit and the limits): no chart data.
+            var slim = newValue
+            slim?.readings = []
+            slim?.predictions = []
+            slim?.cone = []
+            slim?.boluses = []
+            slim?.carbs = []
+            slim?.overrides = nil
+            slim?.infoRows = []
+            UserDefaults.standard.set(slim?.encoded(), forKey: Self.lastComplicationStateKey)
+        }
+    }
+
+    private static let lastComplicationTransferKey = "watchComplicationLastPushAt"
+    private static let lastComplicationStateKey = "watchComplicationLastPushState"
     private var cancellables = Set<AnyCancellable>()
     private lazy var coalescer = RefreshCoalescer(delay: 2) { [weak self] reason in
         self?.publish(reason: reason)
