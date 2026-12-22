@@ -10,57 +10,134 @@ enum StandaloneFetcher {
     enum FetchError: LocalizedError {
         case noDataSource
         case badResponse
+        case timedOut
 
         var errorDescription: String? {
             switch self {
             case .noDataSource: "No Nightscout or Dexcom account on the watch yet."
             case .badResponse: "Unexpected response from the data source."
+            case .timedOut: "The data source did not answer in time."
             }
         }
     }
 
     private static let history: TimeInterval = 24 * 3600
 
-    static func fetch(credentials: WatchCredentials, base: WatchState?, now: Date = Date()) async throws -> WatchState {
+    /// A shown reading older than this is worth a fetch: Nightscout or Dexcom may have a newer one.
+    static let readingStaleAfter: TimeInterval = 6 * 60
+
+    static func isReadingStale(_ state: WatchState?, now: Date = Date()) -> Bool {
+        guard let updatedAt = state?.snapshot?.updatedAt else { return true }
+        return now.timeIntervalSince(updatedAt) >= readingStaleAfter
+    }
+
+    /// `timeout` applies to each Nightscout request, `deadline` to the whole fetch, Nightscout
+    /// (whose devicestatus fallback is a second round) or Dexcom (three requests in a row), so the
+    /// caller always gets an answer in time.
+    static func fetch(
+        credentials: WatchCredentials,
+        base: WatchState?,
+        now: Date = Date(),
+        timeout: TimeInterval = 20,
+        deadline: TimeInterval = 30
+    ) async throws -> WatchState {
         if !credentials.nightscoutURL.isEmpty {
-            return try await fetchNightscout(credentials: credentials, base: base, now: now)
+            return try await withDeadline(deadline) {
+                try await fetchNightscout(credentials: credentials, base: base, now: now, timeout: timeout)
+            }
         }
         if !credentials.dexcomUsername.isEmpty, !credentials.dexcomPassword.isEmpty {
-            return try await fetchDexcom(credentials: credentials, base: base, now: now)
+            return try await withDeadline(deadline) {
+                try await fetchDexcom(credentials: credentials, base: base, now: now)
+            }
         }
         throw FetchError.noDataSource
     }
 
+    /// The operation's result, or `FetchError.timedOut` once `seconds` have passed. Doesn't wait for
+    /// an operation that ignores cancellation (the Dexcom client): its late answer is dropped.
+    private static func withDeadline<T>(_ seconds: TimeInterval, _ operation: @escaping () async throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            let once = ResumeOnce(continuation)
+            let work = Task {
+                do {
+                    let value = try await operation()
+                    once.resume(.success(value))
+                } catch {
+                    once.resume(.failure(error))
+                }
+            }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                once.resume(.failure(FetchError.timedOut))
+                work.cancel()
+            }
+        }
+    }
+
+    private final class ResumeOnce<T>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<T, Error>?
+
+        init(_ continuation: CheckedContinuation<T, Error>) {
+            self.continuation = continuation
+        }
+
+        func resume(_ result: Result<T, Error>) {
+            lock.lock()
+            let pending = continuation
+            continuation = nil
+            lock.unlock()
+            pending?.resume(with: result)
+        }
+    }
+
     // MARK: - Nightscout
 
-    private static func fetchNightscout(credentials: WatchCredentials, base: WatchState?, now: Date) async throws -> WatchState {
+    private static func fetchNightscout(credentials: WatchCredentials, base: WatchState?, now: Date, timeout: TimeInterval) async throws -> WatchState {
         let since = now.addingTimeInterval(-history)
-        async let entries = get(credentials, "/api/v1/entries.json", [
+        async let entries = get(credentials, timeout, "/api/v1/entries.json", [
             "find[date][$gte]": String(Int64(since.timeIntervalSince1970 * 1000)),
             "find[type][$ne]": "cal",
             "count": "400",
         ])
-        async let deviceStatus = get(credentials, "/api/v1/devicestatus.json", DeviceStatusSummary.loopRecordQuery(now: now))
-        async let treatments = get(credentials, "/api/v1/treatments.json", [
+        async let deviceStatus = get(credentials, timeout, "/api/v1/devicestatus.json", DeviceStatusSummary.loopRecordQuery(now: now))
+        async let treatments = get(credentials, timeout, "/api/v1/treatments.json", [
             "find[created_at][$gte]": DeviceStatusSummary.iso.string(from: since),
             "count": "500",
         ])
 
-        // Nightscout dates are milliseconds; the rest of the app works in seconds, as on the phone.
+        // Nightscout dates are milliseconds; the rest of the app works in whole seconds, rounded as on
+        // the phone, so the same reading from both compares equal.
         let glucose = try JSONDecoder().decode([ShareGlucoseData].self, from: await entries)
             .filter { $0.sgv > 0 }
-            .map { ShareGlucoseData(sgv: $0.sgv, date: $0.date / 1000, direction: $0.direction) }
+            .map { ShareGlucoseData(sgv: $0.sgv, date: ($0.date / 1000).rounded(), direction: $0.direction) }
             .sorted { $0.date < $1.date }
-        var status = (try? JSONSerialization.jsonObject(with: await deviceStatus) as? [[String: Any]])?.first
-        if status == nil, let latest = try? await get(credentials, "/api/v1/devicestatus.json", DeviceStatusSummary.latestRecordQuery) {
-            status = (try? JSONSerialization.jsonObject(with: latest) as? [[String: Any]])?.first
-        }
-        let treatmentList = (try? JSONSerialization.jsonObject(with: await treatments) as? [[String: Any]]) ?? []
 
-        return build(glucose: glucose, status: status.map { DeviceStatusSummary.parse($0, showsCone: base?.cone.isEmpty == false) }, treatments: treatmentList, base: base, now: now)
+        // A failed request is not an empty answer: nil here, and what depends on it comes from the
+        // last state instead (or, for the recommended bolus, is left out).
+        var records = try? JSONSerialization.jsonObject(with: await deviceStatus) as? [[String: Any]]
+        if records?.isEmpty == true, let latest = try? await get(credentials, timeout, "/api/v1/devicestatus.json", DeviceStatusSummary.latestRecordQuery) {
+            records = try? JSONSerialization.jsonObject(with: latest) as? [[String: Any]]
+        }
+        let status: StatusResult = if let records {
+            .fetched(records.first.map { DeviceStatusSummary.parse($0, showsCone: base?.cone.isEmpty == false) })
+        } else {
+            .failed
+        }
+        let treatmentList = try? JSONSerialization.jsonObject(with: await treatments) as? [[String: Any]]
+
+        return build(glucose: glucose, status: status, treatments: treatmentList, base: base, now: now)
     }
 
-    private static func get(_ credentials: WatchCredentials, _ path: String, _ parameters: [String: String]) async throws -> Data {
+    /// The device status request's outcome: a record (nil when Nightscout has none, a CGM-only
+    /// setup), or a failed request.
+    private enum StatusResult {
+        case fetched(DeviceStatusSummary?)
+        case failed
+    }
+
+    private static func get(_ credentials: WatchCredentials, _ timeout: TimeInterval, _ path: String, _ parameters: [String: String]) async throws -> Data {
         var components = URLComponents(string: credentials.nightscoutURL)
         components?.path = path
         var items = parameters.map { URLQueryItem(name: $0.key, value: $0.value) }
@@ -70,7 +147,7 @@ enum StandaloneFetcher {
         components?.queryItems = items
         guard let url = components?.url else { throw FetchError.badResponse }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 20
+        request.timeoutInterval = timeout
         let (data, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw FetchError.badResponse }
         return data
@@ -90,27 +167,40 @@ enum StandaloneFetcher {
                 }
             }
         }
-        return build(glucose: glucose.sorted { $0.date < $1.date }, status: nil, treatments: [], base: base, now: now)
+        return build(glucose: glucose.sorted { $0.date < $1.date }, status: .fetched(nil), treatments: [], base: base, now: now)
     }
 
     // MARK: - Building
 
-    private static func build(glucose: [ShareGlucoseData], status: DeviceStatusSummary?, treatments: [[String: Any]], base: WatchState?, now: Date) -> WatchState {
+    private static func build(glucose: [ShareGlucoseData], status statusResult: StatusResult, treatments: [[String: Any]]?, base: WatchState?, now: Date) -> WatchState {
         let cutoff = now.timeIntervalSince1970 - history
         let readings = glucose.filter { $0.date >= cutoff }.map { WatchReading(t: $0.date, v: Double($0.sgv)) }
         let latest = glucose.last
         let previous = glucose.dropLast().last
+        let last = base?.snapshot
+
+        var status: DeviceStatusSummary?
+        var statusFailed = false
+        switch statusResult {
+        case let .fetched(summary): status = summary
+        case .failed: statusFailed = true
+        }
 
         // As on the phone (RecommendedBolus), a recommendation from a loop cycle
         // that ran before the latest manual bolus leaves that bolus out, and
         // offering it could double it. Insulin sent from the watch is left out
-        // on the bolus screen.
+        // on the bolus screen. Without the treatments (a failed or timed-out
+        // request) that check can't be made, so there is no recommendation.
         var recommendedBolus = status?.recommendedBolus
-        if let loopAt = status?.loopAt, let lastBolus = lastManualBolus(treatments), lastBolus >= loopAt {
+        if let loopAt = status?.loopAt, let lastBolus = lastManualBolus(treatments ?? []), lastBolus >= loopAt {
+            recommendedBolus = nil
+        }
+        if treatments == nil || statusFailed {
             recommendedBolus = nil
         }
 
-        let active = activeAdjustments(treatments, now: now)
+        let active = treatments.map { activeAdjustments($0, now: now) }
+            ?? (override: last?.override, tempTargetMgdl: last?.tempTargetMgdl)
         var snapshot: GlucoseSnapshot?
         if let latest {
             let loopAge = status?.loopAt.map { now.timeIntervalSince($0) }
@@ -119,14 +209,15 @@ enum StandaloneFetcher {
                 delta: previous.map { Double(latest.sgv - $0.sgv) } ?? 0,
                 trend: GlucoseSnapshot.Trend(code: latest.direction),
                 updatedAt: Date(timeIntervalSince1970: latest.date),
-                iob: status?.iob,
-                cob: status?.cob,
+                // A failed device status request keeps the last values instead of clearing them.
+                iob: statusFailed ? last?.iob : status?.iob,
+                cob: statusFailed ? last?.cob : status?.cob,
                 projected: nil,
                 override: active.override,
                 tempTargetMgdl: active.tempTargetMgdl,
                 recBolus: recommendedBolus,
                 unit: base?.snapshot?.unit ?? .mgdl,
-                isNotLooping: loopAge.map { $0 >= 15 * 60 } ?? false
+                isNotLooping: statusFailed ? (last?.isNotLooping ?? false) : (loopAge.map { $0 >= 15 * 60 } ?? false)
             )
         }
 
@@ -142,10 +233,10 @@ enum StandaloneFetcher {
             phoneBuiltAt: base?.phoneBuiltAt ?? .distantPast,
             snapshot: snapshot,
             readings: readings,
-            predictions: status?.predictions ?? [],
-            cone: status?.cone ?? [],
-            boluses: treatments.compactMap { reading($0, key: "insulin", cutoff: cutoff) }.sorted { $0.t < $1.t },
-            carbs: treatments.compactMap { reading($0, key: "carbs", cutoff: cutoff) }.sorted { $0.t < $1.t },
+            predictions: statusFailed ? (base?.predictions ?? []) : (status?.predictions ?? []),
+            cone: statusFailed ? (base?.cone ?? []) : (status?.cone ?? []),
+            boluses: treatments.map { $0.compactMap { reading($0, key: "insulin", cutoff: cutoff) }.sorted { $0.t < $1.t } } ?? (base?.boluses ?? []),
+            carbs: treatments.map { $0.compactMap { reading($0, key: "carbs", cutoff: cutoff) }.sorted { $0.t < $1.t } } ?? (base?.carbs ?? []),
             lowMgdl: base?.lowMgdl ?? 70,
             highMgdl: base?.highMgdl ?? 180,
             colorBGText: base?.colorBGText ?? true,
