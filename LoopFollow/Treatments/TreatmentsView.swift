@@ -1267,7 +1267,7 @@ extension Treatment {
                         type: .bolusManual,
                         date: date,
                         title: String(format: "%.2f U", insulin),
-                        subtitle: "Bolus",
+                        subtitle: eventType == "External Insulin" ? "External Insulin" : "Bolus",
                         icon: "circle.fill",
                         color: .blue,
                         bgValue: actualBG
