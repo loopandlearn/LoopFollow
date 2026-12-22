@@ -7,7 +7,12 @@ struct AddAlarmSheet: View {
     let onSelect: (AlarmType) -> Void
     @Environment(\.dismiss) private var dismiss
 
-    @State private var searchText = ""
+    @State private var searchText: String
+
+    init(initialSearch: String = "", onSelect: @escaping (AlarmType) -> Void) {
+        self.onSelect = onSelect
+        _searchText = State(initialValue: initialSearch)
+    }
 
     private let columns = [
         GridItem(.adaptive(minimum: 110), spacing: 16),
