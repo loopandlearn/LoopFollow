@@ -24,7 +24,7 @@ jobs:
     # Run on open/sync/reopen always; on 'edited' only when the base branch
     # actually changed, so routine title/description edits don't re-lint.
     if: ${{ github.event.action != 'edited' || github.event.changes.base != null }}
-    runs-on: ubuntu-26.04
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     container: swift:6.0
     steps:
       - name: Checkout
