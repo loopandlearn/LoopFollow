@@ -15,7 +15,7 @@ jobs:
   identifiers:
     name: Add Identifiers
     needs: validate
-    runs-on: xcode-27
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
       # Checks-out the repo
       - name: Checkout Repo
