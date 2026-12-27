@@ -21,6 +21,14 @@ runs:
       shell: bash
       run: bundle install
 
+    # fastlane saves to Match-Secrets with git, which refuses to commit without a
+    # name. macOS makes one up, Linux does not.
+    - name: Set a git name
+      shell: bash
+      run: |
+        git config --global user.name "github-actions[bot]"
+        git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
     # Installing a new profile needs Xcode. Without this, fastlane creates the
     # profile at Apple, then stops before saving it in Match-Secrets.
     - name: Skip installing profiles (Linux)

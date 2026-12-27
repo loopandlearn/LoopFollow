@@ -24,9 +24,20 @@ runs:
       run: |
         is_true() { [ "$(echo "$1" | tr '[:upper:]' '[:lower:]')" = "true" ]; }
 
+        # fastlane reports success even when it could not save to Match-Secrets.
+        # A new certificate that is not saved is lost, so stop there.
+        run_lane() {
+          local log="$RUNNER_TEMP/$1.log"
+          bundle exec fastlane "$1" 2>&1 | tee "$log" || return 1
+          if grep -q "Couldn't commit or push changes back to git" "$log"; then
+            echo "::error::❌ Fastlane could not save the certificate and profiles to https://github.com/$OWNER/Match-Secrets. See the log of this step for the reason."
+            exit 1
+          fi
+        }
+
         nuke_and_recreate() {
-          bundle exec fastlane nuke_certs
-          bundle exec fastlane certs
+          run_lane nuke_certs
+          run_lane certs
           echo "::warning::⚠️ All Distribution certificates and TestFlight profiles have been revoked and recreated."
           echo "::warning::❗️ If you have other apps being distributed by GitHub Actions / Fastlane / TestFlight that does not renew certificates automatically, please run the '3. Create Certificates' workflow for each of these apps to allow these apps to be built."
           echo "::warning::✅ But don't worry about your existing TestFlight builds, they will keep working!"
@@ -40,7 +51,7 @@ runs:
 
         # A failure here is expected when the certificate has expired.
         certs_failed=false
-        bundle exec fastlane certs || certs_failed=true
+        run_lane certs || certs_failed=true
 
         rm -f fastlane/new_certificate_needed.txt
         bundle exec fastlane check_and_renew_certificates
