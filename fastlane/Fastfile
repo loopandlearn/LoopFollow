@@ -151,6 +151,7 @@ platform :ios do
       build_number: current_build_number
     )      
     
+    File.write(stage_file, 'identifiers')
     ensure_notification_service_identifier_exists
     ensure_watch_identifiers_exist
 
