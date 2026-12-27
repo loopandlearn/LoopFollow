@@ -1,0 +1,60 @@
+name: Update certificates
+description: >
+  Creates or updates the Distribution certificate and profiles, and renews an
+  expired certificate if allowed. Needs prepare-fastlane first. The job must set
+  the six secrets.
+inputs:
+  enable_nuke_certs:
+    description: The ENABLE_NUKE_CERTS variable. 'true' allows automatic renewal.
+    required: false
+    default: ""
+  force_nuke_certs:
+    description: The FORCE_NUKE_CERTS variable. 'true' always revokes and recreates.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Create or update the Distribution certificate and profiles
+      shell: bash
+      env:
+        ENABLE_NUKE_CERTS: ${{ inputs.enable_nuke_certs }}
+        FORCE_NUKE_CERTS: ${{ inputs.force_nuke_certs }}
+        OWNER: ${{ github.repository_owner }}
+      run: |
+        is_true() { [ "$(echo "$1" | tr '[:upper:]' '[:lower:]')" = "true" ]; }
+
+        nuke_and_recreate() {
+          bundle exec fastlane nuke_certs
+          bundle exec fastlane certs
+          echo "::warning::⚠️ All Distribution certificates and TestFlight profiles have been revoked and recreated."
+          echo "::warning::❗️ If you have other apps being distributed by GitHub Actions / Fastlane / TestFlight that does not renew certificates automatically, please run the '3. Create Certificates' workflow for each of these apps to allow these apps to be built."
+          echo "::warning::✅ But don't worry about your existing TestFlight builds, they will keep working!"
+        }
+
+        if is_true "$FORCE_NUKE_CERTS"; then
+          echo "::warning::‼️ Nuking of certificates was forced because the repository variable FORCE_NUKE_CERTS is set to 'true'."
+          nuke_and_recreate
+          exit 0
+        fi
+
+        # A failure here is expected when the certificate has expired.
+        certs_failed=false
+        bundle exec fastlane certs || certs_failed=true
+
+        rm -f fastlane/new_certificate_needed.txt
+        bundle exec fastlane check_and_renew_certificates
+        renewal_needed=$(tr -d '\r\n' < fastlane/new_certificate_needed.txt)
+
+        if is_true "$renewal_needed"; then
+          if ! is_true "$ENABLE_NUKE_CERTS"; then
+            echo "::error::❌ No valid distribution certificate found. Automated renewal of certificates was skipped because the repository variable ENABLE_NUKE_CERTS is not set to 'true'."
+            exit 1
+          fi
+          nuke_and_recreate
+        elif is_true "$certs_failed"; then
+          echo "::error::❌ Fastlane could not create or update the certificate and profiles. See the log of this step for the reason. If it says the certificate in your Match-Secrets repository cannot be used, delete https://github.com/$OWNER/Match-Secrets and run action again: https://loopkit.github.io/loopdocs/browser/bb-errors/#delete-match-secrets"
+          exit 1
+        elif ! is_true "$ENABLE_NUKE_CERTS"; then
+          echo "::notice::🔔 Automated renewal of certificates is disabled because the repository variable ENABLE_NUKE_CERTS is not set to 'true'."
+        fi
