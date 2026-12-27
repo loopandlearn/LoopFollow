@@ -48,6 +48,7 @@ NOTIFICATION_SERVICE_IDENTIFIER = "#{APP_IDENTIFIER}.LoopFollowNotificationServi
 WATCH_IDENTIFIER = "#{APP_IDENTIFIER}.watchkitapp"
 WATCH_WIDGETS_IDENTIFIER = "#{WATCH_IDENTIFIER}.widgets"
 WATCH_SETUP_DOCS = "https://loopfollowdocs.org/build/lf-browser-build/#update-for-the-apple-watch-app"
+APP_GROUP_DOCS = "https://loopfollowdocs.org/build/lf-browser-build/#add-app-group"
 NOTIFICATION_SERVICE_SETUP_DOCS = "https://loopfollowdocs.org/build/lf-browser-build/#update-for-lf-hub"
 
 # The notification service extension, which rings LF Hub alarms, needs its own
@@ -101,6 +102,31 @@ def explain_signing_failure(error, log_dir = nil)
 
   mentions_watch = [WATCH_IDENTIFIER, WATCH_WIDGETS_IDENTIFIER, "LoopFollowWatch"].any? { |id| scope.include?(id) }
   watch_setup_error! if mentions_watch && scope.match?(app_group_error)
+end
+
+# Says which identifiers are new. Apple has no way to choose the App Group with an
+# API key, so a new identifier always needs that step by hand.
+def report_identifiers(results)
+  rows = results.map do |r|
+    status = r[:created] ? "🆕 Created" : "✅ Already there"
+    "| #{r[:name]} | `#{r[:identifier]}` | #{status} | #{r[:needs_app_group] ? "**Add it now**" : "Not checked"} |"
+  end
+  UI.message((["Identifiers:"] + results.map { |r| "#{r[:created] ? "created" : "already there"}: #{r[:identifier]}" }).join("\n  "))
+  return unless ENV["GITHUB_ACTIONS"]
+
+  todo = results.select { |r| r[:needs_app_group] }.map { |r| r[:name] }
+  if todo.empty?
+    note = "All identifiers were already there. If a build fails because of an App Group, check that each one has the #{APP_NAME} App Group: #{APP_GROUP_DOCS}"
+    $stdout.puts("::notice::All #{results.count} identifiers were already there. None were created.")
+  else
+    note = "Add the #{APP_NAME} App Group to: #{todo.join(", ")} before you build. Instructions: #{APP_GROUP_DOCS}"
+    $stdout.puts("::warning::#{note}")
+  end
+  return unless ENV["GITHUB_STEP_SUMMARY"]
+
+  File.open(ENV["GITHUB_STEP_SUMMARY"], "a") do |file|
+    file.puts("### Identifiers", "", "| Name | Identifier | Status | App Group |", "|---|---|---|---|", *rows, "", note)
+  end
 end
 
 APPLE_ACCOUNT_ERROR_HINTS = {
@@ -266,7 +292,8 @@ platform :ios do
     def configure_bundle_id(role, identifier, capabilities)
       name = [APP_NAME, role].compact.join(" ")
       default_name = ["LoopFollow", role].compact.join(" ")
-      bundle_id = Spaceship::ConnectAPI::BundleId.find(identifier) || Spaceship::ConnectAPI::BundleId.create(
+      found = Spaceship::ConnectAPI::BundleId.find(identifier)
+      bundle_id = found || Spaceship::ConnectAPI::BundleId.create(
         name:       name,
         identifier: identifier,
         platform:   "IOS"
@@ -283,32 +310,37 @@ platform :ios do
         end
       end
       existing = bundle_id.get_capabilities.map(&:capability_type)
-      capabilities.reject { |c| existing.include?(c) }.each do |cap|
-        bundle_id.create_capability(cap)
-      end
+      added = capabilities.reject { |c| existing.include?(c) }
+      added.each { |cap| bundle_id.create_capability(cap) }
+
+      needs_app_group = found.nil? || added.include?(Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS)
+      { name: name, identifier: identifier.sub(TEAMID, "TEAMID"), created: found.nil?, needs_app_group: needs_app_group }
     end
 
-    configure_bundle_id(nil, APP_IDENTIFIER, [
+    results = []
+
+    results << configure_bundle_id(nil, APP_IDENTIFIER, [
       Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS,
       Spaceship::ConnectAPI::BundleIdCapability::Type::PUSH_NOTIFICATIONS
     ])
 
-    configure_bundle_id("Live Activity Extension", LA_IDENTIFIER, [
+    results << configure_bundle_id("Live Activity Extension", LA_IDENTIFIER, [
       Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
     ])
 
-    configure_bundle_id("Notification Service", NOTIFICATION_SERVICE_IDENTIFIER, [
+    results << configure_bundle_id("Notification Service", NOTIFICATION_SERVICE_IDENTIFIER, [
       Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
     ])
 
-    configure_bundle_id("Watch App", WATCH_IDENTIFIER, [
+    results << configure_bundle_id("Watch App", WATCH_IDENTIFIER, [
       Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
     ])
 
-    configure_bundle_id("Watch Complications", WATCH_WIDGETS_IDENTIFIER, [
+    results << configure_bundle_id("Watch Complications", WATCH_WIDGETS_IDENTIFIER, [
       Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
     ])
 
+    report_identifiers(results)
   end
 
   desc "Provision Certificates"
