@@ -29,12 +29,19 @@ runs:
         git config --global user.name "github-actions[bot]"
         git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-    # Installing a new profile needs Xcode. Without this, fastlane creates the
-    # profile at Apple, then stops before saving it in Match-Secrets.
-    - name: Skip installing profiles (Linux)
+    # Two defaults differ from macOS:
+    # - Installing a new profile needs Xcode. fastlane would create the profile at
+    #   Apple, then stop before saving it in Match-Secrets.
+    # - fastlane would make an older type of certificate, which
+    #   check_and_renew_certificates does not see, so it would renew every time.
+    - name: Match the macOS behavior (Linux)
       if: runner.os == 'Linux'
       shell: bash
-      run: echo "SIGH_SKIP_INSTALL=true" >> "$GITHUB_ENV"
+      run: |
+        {
+          echo "SIGH_SKIP_INSTALL=true"
+          echo "MATCH_GENERATE_APPLE_CERTS=true"
+        } >> "$GITHUB_ENV"
 
     # Must follow the install, so the copy of fastlane in use is the one changed.
     - name: Patch Fastlane Match to not print tables
