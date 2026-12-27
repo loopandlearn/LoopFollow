@@ -67,7 +67,7 @@ def watch_setup_error!
   UI.user_error!(
     "The Apple Watch app identifiers are not set up yet. Run the Add Identifiers action, " \
     "add the #{APP_NAME} App Group to the #{APP_NAME} Watch App and #{APP_NAME} Watch Complications identifiers, " \
-    "then build again. Instructions: #{WATCH_SETUP_DOCS}"
+    "run the Create Certificates action, then build again. Instructions: #{WATCH_SETUP_DOCS}"
   )
 end
 
