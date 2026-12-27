@@ -58,6 +58,8 @@ runs:
             echo "::error::Unable to decrypt the Match-Secrets repository using the MATCH_PASSWORD secret. Verify that it is set correctly and try again."
           elif grep -q "Your certificate .* is not valid" fastlane.log; then
             echo "::notice::Your Distribution certificate is invalid or expired. Automated renewal of the certificate will be attempted."
+          elif grep -q "No code signing identity found" fastlane.log; then
+            echo "::notice::There is no Distribution certificate in Match-Secrets yet. This is normal for a new setup. '3. Create Certificates' or '4. Build LoopFollow' will create one."
           elif grep -q -e "required agreement" -e "license agreement" fastlane.log; then
             failed=true
           else
