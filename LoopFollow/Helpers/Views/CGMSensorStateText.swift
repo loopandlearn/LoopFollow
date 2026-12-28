@@ -14,11 +14,13 @@ struct CGMSensorStateText: View {
 
     var body: some View {
         if let end = state.warmupEnd {
-            // Redraws when the warmup ends, to drop the countdown.
-            TimelineView(.explicit([end])) { context in
-                if end > context.date {
+            // The schedule only redraws the view just after the warmup ends, to
+            // drop the countdown; its date is that moment, not the time now.
+            TimelineView(.explicit([end.addingTimeInterval(1)])) { _ in
+                let now = Date()
+                if end > now {
                     Text("CGM: \(state.displayName), ")
-                        + Text(timerInterval: context.date ... end, countsDown: true)
+                        + Text(timerInterval: now ... end, countsDown: true)
                         + Text(" left")
                 } else {
                     Text("CGM: \(state.summary)")
