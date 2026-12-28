@@ -33,6 +33,9 @@ extension MainViewController {
         if HubBundle.shared.isActive {
             Task {
                 if await HubBundle.shared.data(for: .entries) != nil {
+                    // The BG on screen is the hub's, so an earlier failed fallback
+                    // fetch from Dexcom no longer applies.
+                    BannerManager.shared.clear(.dexcom)
                     self.webLoadNSBGData()
                 } else {
                     self.loadBGFromSources()

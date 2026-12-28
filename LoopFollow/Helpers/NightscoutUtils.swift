@@ -68,9 +68,16 @@ class NightscoutUtils {
     /// `hubPart` names the LF Hub bundle part that answers this request in Hub mode;
     /// without one, or without the part, the request goes to Nightscout.
     static func executeRequest<T: Decodable>(eventType: EventType, parameters: [String: String], hubPart: HubBundle.Part? = nil, completion: @escaping (Result<T, Error>) -> Void) {
-        load(eventType: eventType, parameters: parameters, hubPart: hubPart) { data, error in
+        executeRequest(eventType: eventType, parameters: parameters, hubPart: hubPart) { (result: Result<T, Error>, _: Bool) in
+            completion(result)
+        }
+    }
+
+    /// `fromHub` tells whether the LF Hub bundle part answered the request.
+    static func executeRequest<T: Decodable>(eventType: EventType, parameters: [String: String], hubPart: HubBundle.Part?, completion: @escaping (Result<T, Error>, _ fromHub: Bool) -> Void) {
+        load(eventType: eventType, parameters: parameters, hubPart: hubPart) { data, error, fromHub in
             guard let data = data, error == nil else {
-                completion(.failure(error ?? NSError(domain: "NightscoutUtils", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to construct URL"])))
+                completion(.failure(error ?? NSError(domain: "NightscoutUtils", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to construct URL"])), fromHub)
                 return
             }
 
@@ -78,7 +85,7 @@ class NightscoutUtils {
             do {
                 let decodedObject = try decoder.decode(T.self, from: data)
                 DispatchQueue.main.async {
-                    completion(.success(decodedObject))
+                    completion(.success(decodedObject), fromHub)
                 }
             } catch let decodingError as DecodingError {
                 let typeName = String(describing: T.self)
@@ -94,16 +101,16 @@ class NightscoutUtils {
                 @unknown default:
                     LogManager.shared.log(category: .nightscout, message: "Decode \(typeName) unknown error", isDebug: true)
                 }
-                completion(.failure(decodingError))
+                completion(.failure(decodingError), fromHub)
             } catch {
                 LogManager.shared.log(category: .nightscout, message: "Decode \(T.self) general error: \(String(describing: type(of: error)))", isDebug: true)
-                completion(.failure(error))
+                completion(.failure(error), fromHub)
             }
         }
     }
 
     static func executeDynamicRequest(eventType: EventType, parameters: [String: String], hubPart: HubBundle.Part? = nil, completion: @escaping (Result<Any, Error>) -> Void) {
-        load(eventType: eventType, parameters: parameters, hubPart: hubPart) { data, error in
+        load(eventType: eventType, parameters: parameters, hubPart: hubPart) { data, error, _ in
             guard let data = data, error == nil else {
                 completion(.failure(error ?? NSError(domain: "NightscoutUtils", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to construct URL"])))
                 return
@@ -128,20 +135,21 @@ class NightscoutUtils {
     }
 
     /// The response bytes: the LF Hub bundle part in Hub mode when there is a current
-    /// one, otherwise a Nightscout request when Nightscout is set up.
+    /// one, otherwise a Nightscout request when Nightscout is set up. The third
+    /// argument tells whether the bundle part answered.
     private static func load(eventType: EventType, parameters: [String: String], hubPart: HubBundle.Part?,
-                             completion: @escaping (Data?, Error?) -> Void)
+                             completion: @escaping (Data?, Error?, Bool) -> Void)
     {
         let fromNightscout = {
             let baseURL = Storage.shared.url.value
             let token = Storage.shared.token.value
             guard let url = NightscoutUtils.constructURL(baseURL: baseURL, token: token, endpoint: eventType.endpoint, parameters: parameters) else {
-                completion(nil, nil)
+                completion(nil, nil, false)
                 return
             }
             var request = URLRequest(url: url)
             request.cachePolicy = URLRequest.CachePolicy.reloadIgnoringLocalCacheData
-            URLSession.shared.dataTask(with: request) { data, _, error in completion(data, error) }.resume()
+            URLSession.shared.dataTask(with: request) { data, _, error in completion(data, error, false) }.resume()
         }
 
         guard let hubPart, HubBundle.shared.isActive else {
@@ -150,11 +158,11 @@ class NightscoutUtils {
         }
         Task {
             if let data = await HubBundle.shared.data(for: hubPart) {
-                completion(data, nil)
+                completion(data, nil, true)
             } else if IsNightscoutEnabled() {
                 fromNightscout()
             } else {
-                completion(nil, NSError(domain: "NightscoutUtils", code: -1, userInfo: [NSLocalizedDescriptionKey: "No current LF Hub data and no Nightscout URL"]))
+                completion(nil, NSError(domain: "NightscoutUtils", code: -1, userInfo: [NSLocalizedDescriptionKey: "No current LF Hub data and no Nightscout URL"]), false)
             }
         }
     }

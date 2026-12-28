@@ -18,10 +18,13 @@ struct DeviceStatusSummary: Equatable {
 
     /// The newest devicestatus record from the last day with `loop` or `openaps` data.
     /// Other uploaders, such as Nightscout Pro's LibreLinkUp connector, add records
-    /// without loop data between the loop's own.
+    /// without loop data between the loop's own. A record dated more than a
+    /// minute ahead comes from a clock that runs ahead and is left out, so it
+    /// cannot stay the newest record.
     static func loopRecordQuery(now: Date) -> [String: String] {
         [
             "find[created_at][$gte]": iso.string(from: now.addingTimeInterval(-24 * 60 * 60)),
+            "find[created_at][$lte]": iso.string(from: now.addingTimeInterval(60)),
             "find[$or][0][loop][$exists]": "true",
             "find[$or][1][openaps][$exists]": "true",
             "count": "1",

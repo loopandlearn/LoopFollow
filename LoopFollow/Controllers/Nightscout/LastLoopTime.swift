@@ -35,8 +35,27 @@ import Foundation
 /// `pump.clock` remains the cycle time when Trio leaves out `enacted` (open
 /// loop), and for every other uploader. Loop records without `pump.clock` use
 /// the loop timestamp.
+///
+/// A time more than `futureTolerance` after now comes from a clock that runs
+/// ahead and does not count: taken as the last loop, it would hold off Not
+/// Looping until real time caught up with it.
 enum LastLoopTime {
-    static func resolve(deviceStatus: [String: AnyObject], formatter: ISO8601DateFormatter) -> TimeInterval? {
+    static let futureTolerance: TimeInterval = 60
+
+    static func resolve(
+        deviceStatus: [String: AnyObject],
+        formatter: ISO8601DateFormatter,
+        now: Date = Date()
+    ) -> TimeInterval? {
+        recordedTime(deviceStatus: deviceStatus, formatter: formatter)
+            .flatMap { notAhead($0, now: now) }
+    }
+
+    private static func notAhead(_ time: TimeInterval, now: Date) -> TimeInterval? {
+        time <= now.timeIntervalSince1970 + futureTolerance ? time : nil
+    }
+
+    private static func recordedTime(deviceStatus: [String: AnyObject], formatter: ISO8601DateFormatter) -> TimeInterval? {
         func time(_ value: AnyObject?) -> TimeInterval? {
             (value as? String).flatMap { formatter.date(from: $0) }?.timeIntervalSince1970
         }
@@ -67,7 +86,7 @@ enum LastLoopTime {
     /// The time of the newest temp basal or automatic bolus that Trio uploaded,
     /// ignoring entries dated more than a minute after `now`.
     static func trioPumpDelivery(treatments: [[String: AnyObject]], now: Date = Date()) -> TimeInterval? {
-        let latest = now.timeIntervalSince1970 + 60
+        let latest = now.timeIntervalSince1970 + futureTolerance
         return treatments
             .filter { entry in
                 guard entry["enteredBy"] as? String == "Trio" else { return false }
@@ -90,7 +109,7 @@ enum LastLoopTime {
     /// basal with its planned duration and shortens it once the next one starts
     /// or the pump is suspended.
     static func trioRunningTemp(treatments: [[String: AnyObject]], now: Date = Date()) -> ClosedRange<TimeInterval>? {
-        let latest = now.timeIntervalSince1970 + 60
+        let latest = now.timeIntervalSince1970 + futureTolerance
         guard let (start, entry) = treatments
             .filter({ $0["enteredBy"] as? String == "Trio" && $0["eventType"] as? String == "Temp Basal" })
             .compactMap({ entry in NightscoutUtils.treatmentDate(from: entry).map { ($0.timeIntervalSince1970, entry) } })
@@ -134,31 +153,42 @@ enum LastLoopTime {
               keepTempReason.firstMatch(in: reason, range: NSRange(reason.startIndex..., in: reason)) != nil,
               reason.range(of: "cancel", options: .caseInsensitive) == nil,
               let time = (suggested["timestamp"] as? String).flatMap({ formatter.date(from: $0) })?.timeIntervalSince1970,
-              time <= now.timeIntervalSince1970 + 60
+              time <= now.timeIntervalSince1970 + futureTolerance
         else { return nil }
         return time
     }
 
     /// The time of the Trio determination in `deviceStatus` when it asks for a
     /// temp basal, or nil.
-    static func trioTempRequest(deviceStatus: [String: AnyObject], formatter: ISO8601DateFormatter) -> TimeInterval? {
+    static func trioTempRequest(
+        deviceStatus: [String: AnyObject],
+        formatter: ISO8601DateFormatter,
+        now: Date = Date()
+    ) -> TimeInterval? {
         guard deviceStatus["device"] as? String == "Trio",
               let openaps = deviceStatus["openaps"] as? [String: AnyObject],
               let suggested = openaps["suggested"] as? [String: AnyObject],
               ((suggested["duration"] as? NSNumber)?.doubleValue ?? 0) > 0
         else { return nil }
         return ((suggested["deliverAt"] ?? suggested["timestamp"]) as? String)
-            .flatMap { formatter.date(from: $0) }?.timeIntervalSince1970
+            .flatMap { formatter.date(from: $0) }
+            .flatMap { notAhead($0.timeIntervalSince1970, now: now) }
     }
 
     /// The time of Trio's enacted determination in `deviceStatus`, or nil.
-    static func trioEnactedTime(deviceStatus: [String: AnyObject], formatter: ISO8601DateFormatter) -> TimeInterval? {
+    static func trioEnactedTime(
+        deviceStatus: [String: AnyObject],
+        formatter: ISO8601DateFormatter,
+        now: Date = Date()
+    ) -> TimeInterval? {
         guard deviceStatus["device"] as? String == "Trio",
               let openaps = deviceStatus["openaps"] as? [String: AnyObject],
               let enacted = openaps["enacted"] as? [String: AnyObject],
               enacted["received"] as? Bool != false
         else { return nil }
-        return (enacted["timestamp"] as? String).flatMap { formatter.date(from: $0) }?.timeIntervalSince1970
+        return (enacted["timestamp"] as? String)
+            .flatMap { formatter.date(from: $0) }
+            .flatMap { notAhead($0.timeIntervalSince1970, now: now) }
     }
 
     /// Whether Trio set the temp basal that started at `start`: Trio has
