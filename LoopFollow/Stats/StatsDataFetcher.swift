@@ -346,7 +346,7 @@ class StatsDataFetcher {
                 continue
             }
 
-            var duration = currentEntry["duration"] as? Double ?? 0.0
+            var duration = (currentEntry["durationInMilliseconds"] as? Double).map { $0 / 60000.0 } ?? currentEntry["duration"] as? Double ?? 0.0
 
             // Store raw temp basal entry for stats calculation
             // Adjust duration if it overlaps with next temp basal
@@ -383,7 +383,7 @@ class StatsDataFetcher {
                    let priorDateParsed = NightscoutUtils.parseDate(rawPrior)
                 {
                     let priorDateTimeStamp = priorDateParsed.timeIntervalSince1970
-                    let priorDuration = priorEntry?["duration"] as? Double ?? 0.0
+                    let priorDuration = (priorEntry?["durationInMilliseconds"] as? Double).map { $0 / 60000.0 } ?? priorEntry?["duration"] as? Double ?? 0.0
                     let priorEndTime = priorDateTimeStamp + (priorDuration * 60)
 
                     if (dateTimeStamp - priorEndTime) > 15 {
