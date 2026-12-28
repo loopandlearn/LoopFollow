@@ -11,6 +11,7 @@ struct CGMSensorStateText: View {
 
     @ObservedObject private var warmupMinutes = Storage.shared.sensorWarmupMinutes
     @ObservedObject private var sageInsertTime = Storage.shared.sageInsertTime
+    @ObservedObject private var cgmDeviceName = Storage.shared.cgmDeviceName
 
     var body: some View {
         if let end = state.warmupEnd {

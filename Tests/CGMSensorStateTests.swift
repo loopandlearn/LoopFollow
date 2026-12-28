@@ -169,4 +169,22 @@ struct CGMSensorStateTests {
         #expect(warmup.summary(warmupEnd: end, now: end.addingTimeInterval(60)) == warmup.summary)
         #expect(warmup.summary(warmupEnd: nil, now: t0) == warmup.summary)
     }
+
+    @Test("The warmup is read from the sensor named on the readings")
+    func detectsWarmupFromDevice() {
+        #expect(CGMWarmup.detect(device: "Dexcom ONE+ DX02iR") == .thirtyMinutes)
+        #expect(CGMWarmup.detect(device: "Dexcom G7 DXCMab") == .thirtyMinutes)
+        #expect(CGMWarmup.detect(device: "Dexcom Stelo DX01ab") == .thirtyMinutes)
+        #expect(CGMWarmup.detect(device: "Dexcom G7 15 Day DXCMab") == .oneHour)
+        #expect(CGMWarmup.detect(device: "Dexcom G6 8N1234") == .twoHours)
+        #expect(CGMWarmup.detect(device: "loop://iPhone") == nil)
+        #expect(CGMWarmup.detect(device: "") == nil)
+    }
+
+    @Test("A chosen warmup wins over the detected one, and Automatic may find none")
+    func warmupDurationFromSettingOrDevice() {
+        #expect(CGMWarmup.duration(settingMinutes: 120, device: "Dexcom ONE+ DX02iR") == TimeInterval(120 * 60))
+        #expect(CGMWarmup.duration(settingMinutes: 0, device: "Dexcom ONE+ DX02iR") == TimeInterval(30 * 60))
+        #expect(CGMWarmup.duration(settingMinutes: 0, device: "Trio") == nil)
+    }
 }

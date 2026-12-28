@@ -20,6 +20,7 @@ struct GeneralSettingsView: View {
     @ObservedObject var graphTimeZoneEnabled = Storage.shared.graphTimeZoneEnabled
     @ObservedObject var graphTimeZoneIdentifier = Storage.shared.graphTimeZoneIdentifier
     @ObservedObject var sensorWarmupMinutes = Storage.shared.sensorWarmupMinutes
+    @ObservedObject var cgmDeviceName = Storage.shared.cgmDeviceName
 
     // Speak-BG settings
     @ObservedObject var speakBG = Storage.shared.speakBG
@@ -34,6 +35,16 @@ struct GeneralSettingsView: View {
 
     // Telemetry — see LoopFollow/Helpers/Telemetry.swift
     @ObservedObject var telemetryEnabled = Storage.shared.telemetryEnabled
+
+    /// What Automatic makes of the sensor named on the Nightscout readings.
+    private var warmupDetectionNote: String {
+        guard sensorWarmupMinutes.value == 0 else { return "" }
+        let device = cgmDeviceName.value
+        if let warmup = CGMWarmup.detect(device: device) {
+            return "Automatic found \(device) on the readings: \(warmup.rawValue) min."
+        }
+        return "Automatic reads the sensor from the Nightscout readings. They do not name a sensor it knows, so pick the warmup to get a countdown."
+    }
 
     private var hubMode: Bool {
         backgroundRefreshType.value == .hub && HubClient.shared.isConnected
@@ -99,6 +110,7 @@ struct GeneralSettingsView: View {
 
             Section {
                 Picker("Sensor Warmup", selection: $sensorWarmupMinutes.value) {
+                    Text("Automatic").tag(0)
                     ForEach(CGMWarmup.allCases) { warmup in
                         Text(warmup.label).tag(warmup.rawValue)
                     }
@@ -106,7 +118,7 @@ struct GeneralSettingsView: View {
             } header: {
                 Text("CGM")
             } footer: {
-                Text("Counts down the warmup when Loop or Trio reports a warming-up sensor to Nightscout.")
+                Text("Counts down the warmup when Loop or Trio reports a warming-up sensor to Nightscout. \(warmupDetectionNote)")
             }
 
             Section("Time Zone") {

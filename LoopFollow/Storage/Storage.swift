@@ -204,8 +204,11 @@ class Storage {
 
     var cageInsertTime = StorageValue<TimeInterval>(key: "cageInsertTime", defaultValue: 0)
     var sageInsertTime = StorageValue<TimeInterval>(key: "sageInsertTime", defaultValue: 0)
-    /// Minutes the CGM sensor warms up, for the warmup countdown.
-    var sensorWarmupMinutes = StorageValue<Int>(key: "sensorWarmupMinutes", defaultValue: 30)
+    /// Minutes the CGM sensor warms up, for the warmup countdown. 0 reads it
+    /// from `cgmDeviceName`.
+    var sensorWarmupMinutes = StorageValue<Int>(key: "sensorWarmupMinutes", defaultValue: 0)
+    /// The uploader's name for the CGM on the newest Nightscout reading.
+    var cgmDeviceName = StorageValue<String>(key: "cgmDeviceName", defaultValue: "")
 
     // MARK: - Version-info ---------------------------
 

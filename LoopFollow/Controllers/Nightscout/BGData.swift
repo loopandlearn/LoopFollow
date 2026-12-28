@@ -81,6 +81,13 @@ extension MainViewController {
                 BannerManager.shared.clear(.nightscout)
                 var nsData = entriesResponse
                 DispatchQueue.main.async {
+                    // Newest first: the sensor in use names the newest reading.
+                    if let device = nsData.first(where: { $0.device != nil })?.device,
+                       device != Storage.shared.cgmDeviceName.value
+                    {
+                        Storage.shared.cgmDeviceName.value = device
+                    }
+
                     // transform NS data to look like Dex data
                     for i in 0 ..< nsData.count {
                         // convert the NS timestamp to seconds instead of milliseconds

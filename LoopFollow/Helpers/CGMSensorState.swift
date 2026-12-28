@@ -156,15 +156,37 @@ enum CGMWarmup: Int, CaseIterable, Identifiable {
         case .twoHours: return "2 hours (Dexcom G6, ONE)"
         }
     }
+
+    /// The warmup of the sensor an uploader names on its readings, e.g.
+    /// "Dexcom ONE+ DX02iR" or "Dexcom G6 8N1234" from Loop; nil when the
+    /// name does not say which sensor it is.
+    static func detect(device: String) -> CGMWarmup? {
+        let name = device.lowercased()
+        if name.contains("15 day") { return .oneHour }
+        if name.contains("one+") || name.contains("g7") || name.contains("stelo") { return .thirtyMinutes }
+        if name.contains("g6") || name.contains("g5") { return .twoHours }
+        return nil
+    }
+
+    /// The warmup to count down: the one chosen in settings, or with
+    /// Automatic (0 minutes) the one detected from `device`.
+    static func duration(settingMinutes: Int, device: String) -> TimeInterval? {
+        if settingMinutes > 0 { return TimeInterval(settingMinutes * 60) }
+        return detect(device: device)?.duration
+    }
 }
 
 extension CGMSensorState {
-    /// When the warmup ends with the sensor warmup chosen in settings.
+    /// When the warmup ends, with the sensor warmup chosen in settings or
+    /// read from the readings; nil when neither says how long it lasts.
     var warmupEnd: Date? {
-        let minutes = Storage.shared.sensorWarmupMinutes.value
+        guard let duration = CGMWarmup.duration(
+            settingMinutes: Storage.shared.sensorWarmupMinutes.value,
+            device: Storage.shared.cgmDeviceName.value
+        ) else { return nil }
         let insertTime = Storage.shared.sageInsertTime.value
         return warmupEnd(
-            duration: TimeInterval(minutes * 60),
+            duration: duration,
             sensorStart: insertTime > 0 ? Date(timeIntervalSince1970: insertTime) : nil
         )
     }
