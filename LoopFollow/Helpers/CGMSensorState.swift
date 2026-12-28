@@ -69,15 +69,19 @@ struct CGMSensorState: Equatable, Codable {
 
     /// The newest failure reported after the newest reading. Unlike `active`
     /// it looks past a later state, such as the session ending after the
-    /// sensor failed.
+    /// sensor failed. A warmup after the failure means a new sensor is
+    /// already in, so that failure is over.
     static func latestFailure(in states: [CGMSensorState], latestBGDate: Date?) -> CGMSensorState? {
-        states
+        let failure = states
             .filter { state in
                 guard state.isSensorFailure else { return false }
                 if let latestBGDate, state.date <= latestBGDate { return false }
                 return true
             }
             .max { $0.date < $1.date }
+        guard let failure else { return nil }
+        let replaced = states.contains { $0.isWarmup && $0.date > failure.date }
+        return replaced ? nil : failure
     }
 
     /// The newest state reported after the newest reading. A reading after a

@@ -126,6 +126,15 @@ struct CGMSensorStateTests {
         #expect(CGMSensorState.latestFailure(in: [ended], latestBGDate: t0) == nil)
     }
 
+    @Test("A warmup after a failure ends it")
+    func warmupEndsFailure() {
+        let failed = state("sensorFailed", minutes: 10)
+        let warmup = state("warmup", minutes: 40)
+        #expect(CGMSensorState.latestFailure(in: [failed, warmup], latestBGDate: t0) == nil)
+        let failedAgain = state("sensorFailed", minutes: 50)
+        #expect(CGMSensorState.latestFailure(in: [failed, warmup, failedAgain], latestBGDate: t0) == failedAgain)
+    }
+
     @Test("A reading after a failure ends it")
     func readingEndsFailure() {
         let failed = state("sensorFailed", minutes: 10)
