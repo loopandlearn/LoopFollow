@@ -103,4 +103,33 @@ struct CGMSensorStateTests {
         #expect(CGMSensorState.anchorSGV(at: t0.timeIntervalSince1970, readings: readings) == 120)
         #expect(CGMSensorState.anchorSGV(at: t0.timeIntervalSince1970, readings: []) == nil)
     }
+
+    // MARK: - Sensor failure
+
+    @Test("Sensor, session and transmitter failures count as a failed sensor")
+    func recognizesSensorFailures() {
+        for name in ["sensorFailed", "sensorFailedDuetoCountsAberration", "sensorFailure11",
+                     "sessionFailure15", "sessionFailedDueToTransmitterError", "transmitterFailed", "sivFailed"]
+        {
+            #expect(state(name, minutes: 0).isSensorFailure, "\(name)")
+        }
+        for name in ["warmup", "temporarySensorIssue", "calibrationLinearityFitFailure", "sessionExpired", ".unknown(23)"] {
+            #expect(!state(name, minutes: 0).isSensorFailure, "\(name)")
+        }
+    }
+
+    @Test("The latest failure is found behind a later state")
+    func latestFailureLooksPastLaterStates() {
+        let failed = state("sensorFailed", minutes: 10)
+        let ended = state("sessionEnded", minutes: 15)
+        #expect(CGMSensorState.latestFailure(in: [failed, ended], latestBGDate: t0) == failed)
+        #expect(CGMSensorState.latestFailure(in: [ended], latestBGDate: t0) == nil)
+    }
+
+    @Test("A reading after a failure ends it")
+    func readingEndsFailure() {
+        let failed = state("sensorFailed", minutes: 10)
+        #expect(CGMSensorState.latestFailure(in: [failed], latestBGDate: t0.addingTimeInterval(20 * 60)) == nil)
+        #expect(CGMSensorState.latestFailure(in: [failed], latestBGDate: nil) == failed)
+    }
 }

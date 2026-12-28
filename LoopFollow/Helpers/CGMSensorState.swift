@@ -6,7 +6,7 @@ import Foundation
 /// A CGM state without reliable glucose, as uploaded by Loop or Trio in a
 /// Nightscout note of the form "CGM: <state>". The state is the CGM kit's own
 /// name, for example "temporarySensorIssue", "warmup" or ".unknown(23)".
-struct CGMSensorState: Equatable {
+struct CGMSensorState: Equatable, Codable {
     /// The kit's name for the state.
     let name: String
     let date: Date
@@ -33,6 +33,26 @@ struct CGMSensorState: Equatable {
     /// The state and its time, e.g. "Temporary sensor issue at 22:33".
     var summary: String {
         "\(displayName) at \(date.formatted(date: .omitted, time: .shortened))"
+    }
+
+    /// Whether the state ends the sensor session: the sensor, its session or
+    /// its transmitter failed, e.g. "sensorFailed", "sensorFailure11" or
+    /// "sessionFailedDueToTransmitterError".
+    var isSensorFailure: Bool {
+        ["sensorFail", "sessionFail", "transmitterFail", "sivFail"].contains { name.hasPrefix($0) }
+    }
+
+    /// The newest failure reported after the newest reading. Unlike `active`
+    /// it looks past a later state, such as the session ending after the
+    /// sensor failed.
+    static func latestFailure(in states: [CGMSensorState], latestBGDate: Date?) -> CGMSensorState? {
+        states
+            .filter { state in
+                guard state.isSensorFailure else { return false }
+                if let latestBGDate, state.date <= latestBGDate { return false }
+                return true
+            }
+            .max { $0.date < $1.date }
     }
 
     /// The newest state reported after the newest reading. A reading after a
