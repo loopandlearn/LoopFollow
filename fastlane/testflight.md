@@ -233,3 +233,48 @@ This is not typical. But if you do use more than one GitHub username, follow the
 1. Immediately set FORCE_NUKE_CERTS=false or delete the variable
 
 Now certificates for username2 have been cleared out of Match-Secrets storage for username2. Building can proceed as usual for both username1 and username2.
+
+## Building with Xcode Cloud instead
+
+Xcode Cloud (App Store Connect) can build and upload LoopFollow too, without GitHub Actions or Fastlane. It uses the same App Store Connect app, identifiers and App Group as the browser build above, so set those up first.
+
+The script `ci_scripts/ci_post_clone.sh` does what the GitHub build's own steps do:
+
+* It writes your team ID, which Xcode Cloud provides as `CI_TEAM_ID`, to `LoopFollowConfigOverride.xcconfig`. No environment variable is needed
+* It puts the branch back on the checkout, so the app shows its branch, not "detached"
+* It limits automatic builds to one a month, see [Automatic builds](#automatic-builds)
+
+### Set up the workflow
+
+Xcode Cloud is switched on for an app from Xcode on a Mac (a borrowed or rented one is enough). After that, workflows and builds are managed in App Store Connect, without a Mac.
+
+1. Clone your fork, add `LoopFollowConfigOverride.xcconfig` with the line `LF_DEVELOPMENT_TEAM = ` followed by your team ID, and open `LoopFollow.xcworkspace` in Xcode.
+1. Open the Report navigator, select the Cloud tab and click Get Started. Select LoopFollow, your team, and grant Xcode Cloud access to your fork.
+1. When Xcode offers to start the first build, close the dialog instead: set the Next Build Number first (see below).
+
+The workflow Xcode Cloud offers only archives the app, which makes no TestFlight build. In App Store Connect > Xcode Cloud > Manage Workflows, set it up like this:
+
+* **Start Conditions**: remove Branch Changes and add Manual Start
+* **Actions**: an **Archive** action: scheme **LoopFollow**, platform iOS, Deployment Preparation **TestFlight (Internal Testing Only)**
+* **Post-Actions**: add **TestFlight Internal Testing** and choose your internal testing group, so each build is handed to your testers
+
+The Apple Watch app is built into the iPhone app, so it needs no action of its own.
+
+### Automatic builds
+
+Builds you start yourself always run. Xcode Cloud has no monthly schedule, so for a monthly automatic build:
+
+* Add the start condition **On a Schedule for a Branch**, weekly, for the branch you build
+* The script builds only on the weekly run that falls on the 8th to 14th of the month (UTC). The other weekly runs stop within about a minute and show as failed, which is expected
+* Builds started by Branch Changes or Pull Request Changes are refused. Remove those start conditions
+
+Build again at least once every 90 days so your TestFlight build does not expire. Xcode Cloud builds your fork as it is; it does not update it from loopandlearn/LoopFollow first, as the GitHub build does.
+
+### Build numbers: set Xcode Cloud's next build number first
+
+TestFlight refuses a build whose number isn't higher than the highest already uploaded for that app version. Xcode Cloud counts its own build numbers from 1, while your GitHub builds may already be at, say, 57.
+
+* **Before your first Xcode Cloud build**: App Store Connect > Xcode Cloud > Settings > Build Number > Next Build Number. Set it above the newest build number you see in TestFlight. Otherwise Xcode Cloud builds the whole app and TestFlight then refuses the upload
+* **Going back to Xcode Cloud after GitHub builds**: set Next Build Number again, above the highest in TestFlight. Xcode Cloud doesn't see the GitHub builds' numbers
+* **Going back to GitHub after Xcode Cloud builds**: nothing to do. The GitHub build takes the next number after the highest upload, Xcode Cloud's included
+* Don't run a GitHub build and an Xcode Cloud build at the same time: both may pick the same number, and TestFlight refuses the second upload
