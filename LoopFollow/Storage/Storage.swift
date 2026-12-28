@@ -204,6 +204,8 @@ class Storage {
 
     var cageInsertTime = StorageValue<TimeInterval>(key: "cageInsertTime", defaultValue: 0)
     var sageInsertTime = StorageValue<TimeInterval>(key: "sageInsertTime", defaultValue: 0)
+    /// Minutes the CGM sensor warms up, for the warmup countdown.
+    var sensorWarmupMinutes = StorageValue<Int>(key: "sensorWarmupMinutes", defaultValue: 30)
 
     // MARK: - Version-info ---------------------------
 

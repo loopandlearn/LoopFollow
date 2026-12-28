@@ -35,11 +35,36 @@ struct CGMSensorState: Equatable, Codable {
         "\(displayName) at \(date.formatted(date: .omitted, time: .shortened))"
     }
 
+    /// Whether the sensor is warming up.
+    var isWarmup: Bool {
+        name == "warmup"
+    }
+
     /// Whether the state ends the sensor session: the sensor, its session or
     /// its transmitter failed, e.g. "sensorFailed", "sensorFailure11" or
     /// "sessionFailedDueToTransmitterError".
     var isSensorFailure: Bool {
         ["sensorFail", "sessionFail", "transmitterFail", "sivFail"].contains { name.hasPrefix($0) }
+    }
+
+    /// When a warmup lasting `duration` ends; nil for any other state. The
+    /// warmup runs from the sensor start when one is known within `duration`
+    /// before the note, since the note is written at the first reading and
+    /// that can come well into the warmup. Otherwise it runs from the note.
+    func warmupEnd(duration: TimeInterval, sensorStart: Date?) -> Date? {
+        guard isWarmup else { return nil }
+        if let sensorStart, sensorStart <= date, date.timeIntervalSince(sensorStart) < duration {
+            return sensorStart.addingTimeInterval(duration)
+        }
+        return date.addingTimeInterval(duration)
+    }
+
+    /// The state for a notification or the Live Activity, which cannot count
+    /// down: a warmup still running reads "Warmup until 23:03", every other
+    /// state as `summary`.
+    func summary(warmupEnd: Date?, now: Date = Date()) -> String {
+        guard let warmupEnd, warmupEnd > now else { return summary }
+        return "\(displayName) until \(warmupEnd.formatted(date: .omitted, time: .shortened))"
     }
 
     /// The newest failure reported after the newest reading. Unlike `active`
@@ -109,5 +134,43 @@ struct CGMSensorState: Equatable, Codable {
         }
         guard let first = normalized.first, !first.isEmpty else { return name }
         return ([first.prefix(1).uppercased() + first.dropFirst()] + normalized.dropFirst()).joined(separator: " ")
+    }
+}
+
+/// How long a sensor warms up, by sensor model.
+enum CGMWarmup: Int, CaseIterable, Identifiable {
+    case thirtyMinutes = 30
+    case oneHour = 60
+    case twoHours = 120
+
+    var id: Int { rawValue }
+
+    var duration: TimeInterval {
+        TimeInterval(rawValue * 60)
+    }
+
+    var label: String {
+        switch self {
+        case .thirtyMinutes: return "30 min (Dexcom G7, ONE+, Stelo)"
+        case .oneHour: return "1 hour (Dexcom G7 15 Day)"
+        case .twoHours: return "2 hours (Dexcom G6, ONE)"
+        }
+    }
+}
+
+extension CGMSensorState {
+    /// When the warmup ends with the sensor warmup chosen in settings.
+    var warmupEnd: Date? {
+        let minutes = Storage.shared.sensorWarmupMinutes.value
+        let insertTime = Storage.shared.sageInsertTime.value
+        return warmupEnd(
+            duration: TimeInterval(minutes * 60),
+            sensorStart: insertTime > 0 ? Date(timeIntervalSince1970: insertTime) : nil
+        )
+    }
+
+    /// `summary` for a notification or the Live Activity.
+    var currentSummary: String {
+        summary(warmupEnd: warmupEnd)
     }
 }

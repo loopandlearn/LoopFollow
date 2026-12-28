@@ -132,4 +132,41 @@ struct CGMSensorStateTests {
         #expect(CGMSensorState.latestFailure(in: [failed], latestBGDate: t0.addingTimeInterval(20 * 60)) == nil)
         #expect(CGMSensorState.latestFailure(in: [failed], latestBGDate: nil) == failed)
     }
+
+    // MARK: - Warmup
+
+    @Test("A warmup ends its duration after the note")
+    func warmupEndsAfterNote() {
+        let warmup = state("warmup", minutes: 5)
+        #expect(warmup.warmupEnd(duration: 30 * 60, sensorStart: nil) == t0.addingTimeInterval(35 * 60))
+    }
+
+    @Test("A warmup counts from a sensor start shortly before the note")
+    func warmupCountsFromSensorStart() {
+        let warmup = state("warmup", minutes: 20)
+        #expect(warmup.warmupEnd(duration: 30 * 60, sensorStart: t0) == t0.addingTimeInterval(30 * 60))
+    }
+
+    @Test("A sensor start of an earlier sensor, or after the note, is ignored")
+    func warmupIgnoresUnrelatedSensorStart() {
+        let warmup = state("warmup", minutes: 0)
+        let end = t0.addingTimeInterval(30 * 60)
+        #expect(warmup.warmupEnd(duration: 30 * 60, sensorStart: t0.addingTimeInterval(-10 * 24 * 3600)) == end)
+        #expect(warmup.warmupEnd(duration: 30 * 60, sensorStart: t0.addingTimeInterval(60)) == end)
+    }
+
+    @Test("Only a warmup has a warmup end")
+    func otherStatesHaveNoWarmupEnd() {
+        #expect(state("sensorFailed", minutes: 0).warmupEnd(duration: 30 * 60, sensorStart: nil) == nil)
+    }
+
+    @Test("A running warmup is summarized by its end, a finished one by its note")
+    func summarizesWarmup() {
+        let warmup = state("warmup", minutes: 0)
+        let end = t0.addingTimeInterval(30 * 60)
+        let endText = end.formatted(date: .omitted, time: .shortened)
+        #expect(warmup.summary(warmupEnd: end, now: t0.addingTimeInterval(60)) == "Warmup until \(endText)")
+        #expect(warmup.summary(warmupEnd: end, now: end.addingTimeInterval(60)) == warmup.summary)
+        #expect(warmup.summary(warmupEnd: nil, now: t0) == warmup.summary)
+    }
 }
