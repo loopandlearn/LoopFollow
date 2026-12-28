@@ -220,7 +220,7 @@ struct Alarm: Identifiable, Codable, Equatable {
 
     /// Extra notification text: the CGM state behind a gap in readings.
     private var notificationBody: String? {
-        guard type == .missedReading || type == .notLooping,
+        guard type == .missedReading || type == .notLooping || type == .sensorFailed,
               let state = Observable.shared.cgmSensorState.value
         else { return nil }
         return "CGM reported: \(state.summary)"
@@ -338,6 +338,9 @@ struct Alarm: Identifiable, Codable, Equatable {
             soundFile = .wakeUpWillYou
             threshold = 12
             sensorLifetimeDays = 10
+        case .sensorFailed:
+            soundFile = .wrongAnswer
+            repeatSoundOption = .never
         case .pumpChange:
             soundFile = .wakeUpWillYou
             threshold = 12
@@ -402,7 +405,7 @@ extension AlarmType {
         case .iob, .cob, .missedBolus, .futureCarbs, .recBolus:
             return .insulin
         case .battery, .batteryDrop, .pump, .pumpBattery, .pumpChange,
-             .sensorChange, .notLooping, .buildExpire, .dbSize:
+             .sensorChange, .sensorFailed, .notLooping, .buildExpire, .dbSize:
             return .device
         case .overrideStart, .overrideEnd, .tempTargetStart, .tempTargetEnd:
             return .other
@@ -427,6 +430,7 @@ extension AlarmType {
         case .pumpBattery: return "powermeter"
         case .pumpChange: return "arrow.triangle.2.circlepath"
         case .sensorChange: return "sensor.tag.radiowaves.forward"
+        case .sensorFailed: return "sensor.tag.radiowaves.forward.fill"
         case .notLooping: return "circle.slash"
         case .buildExpire: return "calendar.badge.exclamationmark"
         case .dbSize: return "externaldrive.badge.exclamationmark"
@@ -456,6 +460,7 @@ extension AlarmType {
         case .pumpBattery: return "Pump battery low."
         case .pumpChange: return "Pump change due."
         case .sensorChange: return "Sensor change due."
+        case .sensorFailed: return "CGM sensor failed."
         case .notLooping: return "Loop hasn’t completed."
         case .buildExpire: return "Looping-app build expiring."
         case .dbSize: return "Nightscout database filling up."

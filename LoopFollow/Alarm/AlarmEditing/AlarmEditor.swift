@@ -75,6 +75,7 @@ struct AlarmEditor: View {
         case .fastRise: FastRiseAlarmEditor(alarm: $alarm)
         case .temporary: TemporaryAlarmEditor(alarm: $alarm)
         case .sensorChange: SensorAgeAlarmEditor(alarm: $alarm)
+        case .sensorFailed: SensorFailedAlarmEditor(alarm: $alarm)
         case .pumpChange: PumpChangeAlarmEditor(alarm: $alarm)
         case .pump: PumpVolumeAlarmEditor(alarm: $alarm)
         case .pumpBattery: PumpBatteryAlarmEditor(alarm: $alarm)

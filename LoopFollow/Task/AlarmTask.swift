@@ -56,7 +56,11 @@ extension MainViewController {
                 latestPumpBattery: latestPumpBattery,
                 batteryHistory: self.deviceBatteryData,
                 recentCarbs: recentCarbs,
-                dbSizePercentage: Observable.shared.dbSizePercentage.value
+                dbSizePercentage: Observable.shared.dbSizePercentage.value,
+                sensorFailure: CGMSensorState.latestFailure(
+                    in: self.cgmSensorStates,
+                    latestBGDate: self.bgData.last.map { Date(timeIntervalSince1970: $0.date) }
+                )
             )
 
             let finalAlarmData: AlarmData

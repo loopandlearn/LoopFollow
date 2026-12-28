@@ -28,6 +28,7 @@ class AlarmManager {
             FastRiseCondition.self,
             TemporaryCondition.self,
             SensorAgeCondition.self,
+            SensorFailedCondition.self,
             PumpChangeCondition.self,
             PumpVolumeCondition.self,
             PumpBatteryCondition.self,
