@@ -18,6 +18,9 @@ final class WatchSession: NSObject, ObservableObject {
     static let phoneStaleAfter: TimeInterval = 10 * 60
     /// Minimum time between two fetches made by the watch itself.
     private static let standaloneInterval: TimeInterval = 60
+    /// Minimum time between fetches for a stale reading while the phone's state is recent;
+    /// during a sensor gap they find nothing new.
+    private static let readingCheckInterval: TimeInterval = 3 * 60
     /// After a command sent without the phone, the watch fetches this many seconds
     /// after the send instead of waiting for its regular minute, until the change shows up.
     private static let directFollowUpDelays: [TimeInterval] = [10, 20, 40, 60]
@@ -55,6 +58,20 @@ final class WatchSession: NSObject, ObservableObject {
         Date().timeIntervalSince(lastPhoneBuiltAt) < Self.phoneStaleAfter
     }
 
+    /// True while the shown reading is young enough that Nightscout or Dexcom has nothing newer.
+    /// Even while the phone's state is recent, an older one is worth a fetch: the phone may have
+    /// built it before the newest reading, or its update never arrived.
+    var isReadingCurrent: Bool {
+        !StandaloneFetcher.isReadingStale(state)
+    }
+
+    /// The complication fetches on its own too, and may have stored a newer reading
+    /// while the app was not running.
+    private func adoptStoredIfNewer() {
+        guard let stored = WatchStateStore.load(), WatchStateMerge.hasNewerReading(stored, than: state) else { return }
+        state = stored
+    }
+
     /// Asks the phone for fresh state; the application context covers the case
     /// where the phone is out of reach.
     func requestState() {
@@ -65,22 +82,30 @@ final class WatchSession: NSObject, ObservableObject {
         }, errorHandler: nil)
     }
 
-    /// Fetches from Nightscout or Dexcom when the phone's data is stale and the phone does not answer
-    /// or sleeps in LoopFollow Hub mode.
+    /// Fetches from Nightscout or Dexcom when the shown reading or the phone's data is stale and
+    /// the phone does not answer or sleeps in LoopFollow Hub mode.
     func refreshIfNeeded() async {
-        guard !isPhoneDataFresh else { return }
+        adoptStoredIfNewer()
+        guard !isPhoneDataFresh || !isReadingCurrent else { return }
         if credentials?.phoneSleeps != true, session.activationState == .activated, session.isReachable {
             requestState()
             try? await Task.sleep(nanoseconds: 8_000_000_000)
-            guard !isPhoneDataFresh else { return }
+            // An answer from the phone with an old reading doesn't end it: Nightscout or Dexcom
+            // may have a newer one (checked at most every 3 minutes while the phone's state is recent).
+            guard !isPhoneDataFresh || !isReadingCurrent else { return }
         }
         guard let credentials, credentials.hasDataSource else {
-            LogManager.shared.log(category: .general, message: "Phone data is stale, but the watch has no data source credentials yet")
+            LogManager.shared.log(category: .general, message: "Data is stale, but the watch has no data source credentials yet")
             return
         }
-        guard Date().timeIntervalSince(lastStandaloneAttempt) >= Self.standaloneInterval else { return }
-        guard let fetched = await fetchStandalone(credentials), !isPhoneDataFresh else { return }
-        store(fetched)
+        let interval = isPhoneDataFresh ? Self.readingCheckInterval : Self.standaloneInterval
+        guard Date().timeIntervalSince(lastStandaloneAttempt) >= interval else { return }
+        guard let fetched = await fetchStandalone(credentials) else { return }
+        // The fetch took seconds: build on what is there now (the phone or the complication may
+        // have stored a newer state meanwhile), not on the state from before it.
+        adoptStoredIfNewer()
+        guard let merged = WatchStateMerge.adoptFetched(fetched, into: state, now: Date()) else { return }
+        store(merged)
     }
 
     private func fetchStandalone(_ credentials: WatchCredentials) async -> WatchState? {
@@ -250,7 +275,9 @@ final class WatchSession: NSObject, ObservableObject {
     private func applyFromPhone(_ data: Data) {
         guard let incoming = WatchState.decode(data), incoming.builtAt > lastPhoneBuiltAt else { return }
         lastPhoneBuiltAt = incoming.builtAt
-        store(incoming)
+        // A newer reading the watch or the complication fetched stays: the phone's state may predate it.
+        adoptStoredIfNewer()
+        store(WatchStateMerge.adoptPhone(incoming, current: state))
     }
 
     private func store(_ incoming: WatchState) {
@@ -259,8 +286,9 @@ final class WatchSession: NSObject, ObservableObject {
         let complicationChanged = Self.complicationKey(incoming) != state.map(Self.complicationKey)
         state = incoming
         WatchStateStore.save(encoded)
-        // Widget reloads are budgeted, so only reload when something the complication shows has changed.
-        if complicationChanged {
+        // Widget reloads are budgeted, so only reload when something the complication shows has
+        // changed, or while the app is in the foreground, where they are not budgeted.
+        if complicationChanged || WKApplication.shared().applicationState == .active {
             WidgetCenter.shared.reloadAllTimelines()
         }
 

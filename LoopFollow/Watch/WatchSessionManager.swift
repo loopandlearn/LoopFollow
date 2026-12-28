@@ -11,10 +11,6 @@ import WatchConnectivity
 final class WatchSessionManager: NSObject {
     static let shared = WatchSessionManager()
 
-    /// Complication pushes are rationed by watchOS (about 50 per day), so they
-    /// are only used when a new reading arrives and this long has passed.
-    private let complicationTransferInterval: TimeInterval = 15 * 60
-
     /// A state equal to the last one is still sent this often, well inside the
     /// watch's 10 minutes before it treats the phone's data as stale.
     private let unchangedResendInterval: TimeInterval = 5 * 60
@@ -22,7 +18,31 @@ final class WatchSessionManager: NSObject {
     private var lastSentState: WatchState?
     private var lastContextUpdate: Date = .distantPast
     private var lastSentCredentials: WatchCredentials?
-    private var lastComplicationTransfer: Date = .distantPast
+    /// The last complication push and its state, kept across restarts of the app: otherwise the
+    /// first reading after each restart counted as urgent and could spend the reserve.
+    private var lastComplicationTransfer: Date {
+        get { UserDefaults.standard.object(forKey: Self.lastComplicationTransferKey) as? Date ?? .distantPast }
+        set { UserDefaults.standard.set(newValue, forKey: Self.lastComplicationTransferKey) }
+    }
+
+    private var lastComplicationState: WatchState? {
+        get { UserDefaults.standard.data(forKey: Self.lastComplicationStateKey).flatMap(WatchState.decode) }
+        set {
+            // Only what the pacing compares (the reading, its unit and the limits): no chart data.
+            var slim = newValue
+            slim?.readings = []
+            slim?.predictions = []
+            slim?.cone = []
+            slim?.boluses = []
+            slim?.carbs = []
+            slim?.overrides = nil
+            slim?.infoRows = []
+            UserDefaults.standard.set(slim?.encoded(), forKey: Self.lastComplicationStateKey)
+        }
+    }
+
+    private static let lastComplicationTransferKey = "watchComplicationLastPushAt"
+    private static let lastComplicationStateKey = "watchComplicationLastPushState"
     private var cancellables = Set<AnyCancellable>()
     private lazy var coalescer = RefreshCoalescer(delay: 2) { [weak self] reason in
         self?.publish(reason: reason)
@@ -152,13 +172,18 @@ final class WatchSessionManager: NSObject {
         }
 
         let newReading = state.snapshot?.updatedAt != lastSentState?.snapshot?.updatedAt
-        if newReading,
-           session.isComplicationEnabled,
-           session.remainingComplicationUserInfoTransfers > 0,
-           Date().timeIntervalSince(lastComplicationTransfer) >= complicationTransferInterval
+        if newReading, session.isComplicationEnabled,
+           ComplicationPacing.shouldPush(
+               state,
+               last: lastComplicationState,
+               lastPushAt: lastComplicationTransfer,
+               remaining: session.remainingComplicationUserInfoTransfers,
+               config: Storage.shared.alarmConfiguration.value
+           )
         {
             session.transferCurrentComplicationUserInfo([WatchState.contextKey: data])
             lastComplicationTransfer = Date()
+            lastComplicationState = state
         }
 
         lastSentState = state

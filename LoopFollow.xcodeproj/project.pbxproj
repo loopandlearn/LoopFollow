@@ -21,6 +21,7 @@
 		DD57A7C02F70000000000001 /* LoopFollowWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = DD57A7C02F70000000000002 /* LoopFollowWatch.app */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DD57A7C02F70000000000003 /* LoopFollowWatchWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DD57A7C02F70000000000004 /* LoopFollowWatchWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DD57A7C02F70000000000103 /* ShareClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD57A7C02F70000000000102 /* ShareClient.swift */; };
+		DD57A7C02F70000000000104 /* ShareClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD57A7C02F70000000000102 /* ShareClient.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -269,6 +270,13 @@
 			path = RemoteShared;
 			sourceTree = "<group>";
 		};
+		DD57A7C02F70000000000105 /* WatchFetch */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
+			path = WatchFetch;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -375,6 +383,7 @@
 				DD57A7C02F70000000000010 /* LoopFollowWatchWidgets */,
 				DD57A7C02F70000000000011 /* WatchShared */,
 				DD57A7C02F70000000000101 /* RemoteShared */,
+				DD57A7C02F70000000000105 /* WatchFetch */,
 			);
 			sourceTree = "<group>";
 		};
@@ -513,6 +522,7 @@
 				DD57A7C02F70000000000011 /* WatchShared */,
 				BC0FBFD3754955D028EF6631 /* Shared */,
 				DD57A7C02F70000000000101 /* RemoteShared */,
+				DD57A7C02F70000000000105 /* WatchFetch */,
 			);
 			name = LoopFollowWatch;
 			productName = LoopFollowWatch;
@@ -535,6 +545,8 @@
 				DD57A7C02F70000000000010 /* LoopFollowWatchWidgets */,
 				DD57A7C02F70000000000011 /* WatchShared */,
 				BC0FBFD3754955D028EF6631 /* Shared */,
+				DD57A7C02F70000000000101 /* RemoteShared */,
+				DD57A7C02F70000000000105 /* WatchFetch */,
 			);
 			name = LoopFollowWatchWidgets;
 			productName = LoopFollowWatchWidgets;
@@ -771,6 +783,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DD57A7C02F70000000000104 /* ShareClient.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
