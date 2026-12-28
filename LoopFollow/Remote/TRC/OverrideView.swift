@@ -19,15 +19,14 @@ struct OverrideView: View {
     @State private var statusMessage: String? = nil
 
     @State private var selectedOverride: ProfileManager.TrioOverride? = nil
-    @State private var showConfirmation: Bool = false
+    @State private var showActivationConfirmation: Bool = false
+    @State private var showCancelConfirmation: Bool = false
 
     @FocusState private var noteFieldIsFocused: Bool
 
     private var profileManager = ProfileManager.shared
 
     enum AlertType {
-        case confirmActivation
-        case confirmCancellation
         case statusSuccess
         case statusFailure
         case validation
@@ -59,8 +58,7 @@ struct OverrideView: View {
                                     }
                                 }
                                 Button {
-                                    alertType = .confirmCancellation
-                                    showAlert = true
+                                    showCancelConfirmation = true
                                 } label: {
                                     HStack {
                                         Text("Cancel Override")
@@ -81,8 +79,7 @@ struct OverrideView: View {
                                 ForEach(profileManager.trioOverrides, id: \.name) { override in
                                     Button(action: {
                                         selectedOverride = override
-                                        alertType = .confirmActivation
-                                        showAlert = true
+                                        showActivationConfirmation = true
                                     }) {
                                         HStack {
                                             VStack(alignment: .leading) {
@@ -125,26 +122,6 @@ struct OverrideView: View {
             .navigationBarTitleDisplayMode(.inline)
             .alert(isPresented: $showAlert) {
                 switch alertType {
-                case .confirmActivation:
-                    return Alert(
-                        title: Text("Activate Override"),
-                        message: Text("Do you want to activate the override '\(selectedOverride?.name ?? "")'?"),
-                        primaryButton: .default(Text("Confirm"), action: {
-                            if let override = selectedOverride {
-                                activateOverride(override)
-                            }
-                        }),
-                        secondaryButton: .cancel()
-                    )
-                case .confirmCancellation:
-                    return Alert(
-                        title: Text("Cancel Override"),
-                        message: Text("Are you sure you want to cancel the active override?"),
-                        primaryButton: .default(Text("Confirm"), action: {
-                            cancelOverride()
-                        }),
-                        secondaryButton: .cancel()
-                    )
                 case .statusSuccess:
                     return Alert(
                         title: Text("Command Sent"),
@@ -168,6 +145,28 @@ struct OverrideView: View {
                 case .none:
                     return Alert(title: Text("Unknown Alert"))
                 }
+            }
+            // Separate alerts so Confirm can be the default action, which is
+            // what gives it the blue fill next to a grey Cancel.
+            .alert("Activate Override", isPresented: $showActivationConfirmation) {
+                Button("Confirm") {
+                    if let override = selectedOverride {
+                        activateOverride(override)
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Do you want to activate the override '\(selectedOverride?.name ?? "")'?")
+            }
+            .alert("Cancel Override", isPresented: $showCancelConfirmation) {
+                Button("Confirm") {
+                    cancelOverride()
+                }
+                .keyboardShortcut(.defaultAction)
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Are you sure you want to cancel the active override?")
             }
         }
     }
