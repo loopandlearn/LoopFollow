@@ -26,7 +26,9 @@ class StatsDataFetcher {
         var parameters: [String: String] = [:]
         let startDate = dataService?.startDate ?? dateTimeUtils.displayCalendar().date(byAdding: .day, value: -1 * days, to: Date())!
         parameters["count"] = "\(days * 24 * 60)"
+        let endDate = dataService?.endDate ?? Date()
         parameters["find[date][$gte]"] = "\(Int(startDate.timeIntervalSince1970 * 1000))"
+        parameters["find[date][$lte]"] = "\(Int(endDate.timeIntervalSince1970 * 1000))"
         parameters["find[type][$ne]"] = "cal"
 
         NightscoutUtils.executeRequest(eventType: .sgv, parameters: parameters) { (result: Result<[ShareGlucoseData], Error>) in
