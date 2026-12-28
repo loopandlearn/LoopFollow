@@ -223,7 +223,7 @@ struct Alarm: Identifiable, Codable, Equatable {
         guard type == .missedReading || type == .notLooping || type == .sensorFailed,
               let state = Observable.shared.cgmSensorState.value
         else { return nil }
-        return "CGM reported: \(state.summary)"
+        return "CGM reported: \(state.currentSummary)"
     }
 
     /// Function for when the alarm is triggered.

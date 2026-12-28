@@ -245,8 +245,8 @@ struct SnoozerView: View {
                 .frame(maxWidth: .infinity, maxHeight: ageMaxH)
 
             if let state = cgmSensorState.value {
-                Text("CGM: \(state.summary)")
-                    .font(.system(size: 30, weight: .semibold))
+                CGMSensorStateText(state: state)
+                    .font(.system(size: 30, weight: .semibold).monospacedDigit())
                     .minimumScaleFactor(0.5)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)

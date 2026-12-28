@@ -69,8 +69,8 @@ struct BGDisplayView: View {
                         .font(.system(size: 17))
 
                     if let state = cgmSensorState.value {
-                        Text("CGM: \(state.summary)")
-                            .font(.system(size: 17, weight: .semibold))
+                        CGMSensorStateText(state: state)
+                            .font(.system(size: 17, weight: .semibold).monospacedDigit())
                             .foregroundColor(.orange)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)

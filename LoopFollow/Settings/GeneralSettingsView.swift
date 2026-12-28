@@ -19,6 +19,7 @@ struct GeneralSettingsView: View {
     @ObservedObject var persistentNotification = Storage.shared.persistentNotification
     @ObservedObject var graphTimeZoneEnabled = Storage.shared.graphTimeZoneEnabled
     @ObservedObject var graphTimeZoneIdentifier = Storage.shared.graphTimeZoneIdentifier
+    @ObservedObject var sensorWarmupMinutes = Storage.shared.sensorWarmupMinutes
 
     // Speak-BG settings
     @ObservedObject var speakBG = Storage.shared.speakBG
@@ -94,6 +95,18 @@ struct GeneralSettingsView: View {
                 Text("Statistics")
             } footer: {
                 Text("The statistics box and the Time in Range band both cover this period. Today starts at midnight in your time zone, or in the Time Zone Override below when it is on.")
+            }
+
+            Section {
+                Picker("Sensor Warmup", selection: $sensorWarmupMinutes.value) {
+                    ForEach(CGMWarmup.allCases) { warmup in
+                        Text(warmup.label).tag(warmup.rawValue)
+                    }
+                }
+            } header: {
+                Text("CGM")
+            } footer: {
+                Text("Counts down the warmup when Loop or Trio reports a warming-up sensor to Nightscout.")
             }
 
             Section("Time Zone") {

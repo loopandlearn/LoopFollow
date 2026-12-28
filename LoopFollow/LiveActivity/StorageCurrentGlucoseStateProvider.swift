@@ -142,7 +142,7 @@ struct StorageCurrentGlucoseStateProvider: CurrentGlucoseStateProviding {
     }
 
     var cgmSensorState: String? {
-        Observable.shared.cgmSensorState.value?.summary
+        Observable.shared.cgmSensorState.value?.currentSummary
     }
 
     // MARK: - Renewal
