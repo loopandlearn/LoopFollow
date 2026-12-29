@@ -17,6 +17,18 @@ class StatsDataFetcher {
         injectedMainViewController = mainViewController
     }
 
+    /// The length of a temp basal in minutes, from `durationInMilliseconds` when the uploader sets it.
+    /// AndroidAPS rounds `duration` to whole minutes, which makes short records 0.
+    static func tempBasalMinutes(_ entry: [String: AnyObject]?) -> Double? {
+        (entry?["durationInMilliseconds"] as? Double).map { $0 / 60000.0 } ?? entry?["duration"] as? Double
+    }
+
+    /// Whether the range a request was sent for is still the selected one. The merge uses the
+    /// selected range, so a response for another range is left out; the new selection has its own.
+    private func isSelected(start: Date, end: Date) -> Bool {
+        dataService?.startDate == start && dataService?.endDate == end
+    }
+
     func fetchBGData(days: Int, completion: @escaping () -> Void) {
         guard let mainVC = mainViewController, IsNightscoutEnabled() else {
             completion()
@@ -36,6 +48,11 @@ class StatsDataFetcher {
             case let .success(entriesResponse):
                 var nsData = entriesResponse
                 DispatchQueue.main.async {
+                    guard self.isSelected(start: startDate, end: endDate) else {
+                        completion()
+                        return
+                    }
+
                     // Transform NS data
                     for i in 0 ..< nsData.count {
                         nsData[i].date /= 1000
@@ -66,6 +83,7 @@ class StatsDataFetcher {
                     }
 
                     mainVC.statsBGData.sort { $0.date < $1.date }
+                    mainVC.statsBGDownloadedThrough = endDate.timeIntervalSince1970
 
                     completion()
                 }
@@ -160,10 +178,16 @@ class StatsDataFetcher {
             case let .success(data):
                 if let entries = data as? [[String: AnyObject]] {
                     DispatchQueue.main.async {
+                        guard self.isSelected(start: startDate, end: endDate) else {
+                            completion()
+                            return
+                        }
+
                         self.fetchAndMergeBolusData(entries: entries, days: days, mainVC: mainVC)
                         self.fetchAndMergeSMBData(entries: entries, days: days, mainVC: mainVC)
                         self.fetchAndMergeCarbData(entries: entries, days: days, mainVC: mainVC)
                         self.fetchAndMergeBasalData(entries: entries, days: days, mainVC: mainVC)
+                        mainVC.statsTreatmentsDownloadedThrough = endDate.timeIntervalSince1970
                         completion()
                     }
                 } else {
@@ -321,8 +345,9 @@ class StatsDataFetcher {
 
         mainVC.statsBasalData.removeAll { $0.date < cutoffTime }
 
-        // Clear and rebuild temp basal entries for stats calculation
-        dataService?.tempBasalEntries.removeAll { $0.startTime < cutoffTime }
+        // Clear and rebuild temp basal entries for stats calculation. The last entry of an earlier
+        // download has its planned length, which the entry after it can shorten.
+        dataService?.tempBasalEntries.removeAll { $0.startTime <= now }
         var existingTempBasalTimes = Set(dataService?.tempBasalEntries.map { Int($0.startTime) } ?? [])
 
         var existingDates = Set(mainVC.statsBasalData.map { Int($0.date) })
@@ -346,7 +371,7 @@ class StatsDataFetcher {
                 continue
             }
 
-            var duration = (currentEntry["durationInMilliseconds"] as? Double).map { $0 / 60000.0 } ?? currentEntry["duration"] as? Double ?? 0.0
+            var duration = Self.tempBasalMinutes(currentEntry) ?? 0.0
 
             // Store raw temp basal entry for stats calculation
             // Adjust duration if it overlaps with next temp basal
@@ -383,7 +408,7 @@ class StatsDataFetcher {
                    let priorDateParsed = NightscoutUtils.parseDate(rawPrior)
                 {
                     let priorDateTimeStamp = priorDateParsed.timeIntervalSince1970
-                    let priorDuration = (priorEntry?["durationInMilliseconds"] as? Double).map { $0 / 60000.0 } ?? priorEntry?["duration"] as? Double ?? 0.0
+                    let priorDuration = Self.tempBasalMinutes(priorEntry) ?? 0.0
                     let priorEndTime = priorDateTimeStamp + (priorDuration * 60)
 
                     if (dateTimeStamp - priorEndTime) > 15 {
@@ -474,7 +499,7 @@ class StatsDataFetcher {
         if !tempArray.isEmpty {
             let lastEntry = tempArray.last as [String: AnyObject]?
             let lastDateStr = lastEntry?["timestamp"] as? String ?? lastEntry?["created_at"] as? String
-            let lastDuration = lastEntry?["duration"] as? Double ?? 30.0
+            let lastDuration = Self.tempBasalMinutes(lastEntry) ?? 30.0
             if let rawLast = lastDateStr,
                let lastDateParsed = NightscoutUtils.parseDate(rawLast)
             {
