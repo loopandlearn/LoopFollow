@@ -46,7 +46,7 @@ struct SnoozePage: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
-                if state.source == .watch {
+                if state.source == .watch, !session.isReachable {
                     Text("Snoozing needs the iPhone")
                         .font(.caption2)
                         .foregroundStyle(.orange)

@@ -21,9 +21,18 @@ enum StandaloneFetcher {
 
     private static let history: TimeInterval = 24 * 3600
 
-    static func fetch(credentials: WatchCredentials, base: WatchState?, now: Date = Date()) async throws -> WatchState {
+    /// A shown reading older than this is worth a fetch: Nightscout or Dexcom may have a newer one.
+    static let readingStaleAfter: TimeInterval = 6 * 60
+
+    static func isReadingStale(_ state: WatchState?, now: Date = Date()) -> Bool {
+        guard let updatedAt = state?.snapshot?.updatedAt else { return true }
+        return now.timeIntervalSince(updatedAt) >= readingStaleAfter
+    }
+
+    /// `timeout` applies to each Nightscout request.
+    static func fetch(credentials: WatchCredentials, base: WatchState?, now: Date = Date(), timeout: TimeInterval = 20) async throws -> WatchState {
         if !credentials.nightscoutURL.isEmpty {
-            return try await fetchNightscout(credentials: credentials, base: base, now: now)
+            return try await fetchNightscout(credentials: credentials, base: base, now: now, timeout: timeout)
         }
         if !credentials.dexcomUsername.isEmpty, !credentials.dexcomPassword.isEmpty {
             return try await fetchDexcom(credentials: credentials, base: base, now: now)
@@ -33,15 +42,15 @@ enum StandaloneFetcher {
 
     // MARK: - Nightscout
 
-    private static func fetchNightscout(credentials: WatchCredentials, base: WatchState?, now: Date) async throws -> WatchState {
+    private static func fetchNightscout(credentials: WatchCredentials, base: WatchState?, now: Date, timeout: TimeInterval) async throws -> WatchState {
         let since = now.addingTimeInterval(-history)
-        async let entries = get(credentials, "/api/v1/entries.json", [
+        async let entries = get(credentials, timeout, "/api/v1/entries.json", [
             "find[date][$gte]": String(Int64(since.timeIntervalSince1970 * 1000)),
             "find[type][$ne]": "cal",
             "count": "400",
         ])
-        async let deviceStatus = get(credentials, "/api/v1/devicestatus.json", DeviceStatusSummary.loopRecordQuery(now: now))
-        async let treatments = get(credentials, "/api/v1/treatments.json", [
+        async let deviceStatus = get(credentials, timeout, "/api/v1/devicestatus.json", DeviceStatusSummary.loopRecordQuery(now: now))
+        async let treatments = get(credentials, timeout, "/api/v1/treatments.json", [
             "find[created_at][$gte]": DeviceStatusSummary.iso.string(from: since),
             "count": "500",
         ])
@@ -52,7 +61,7 @@ enum StandaloneFetcher {
             .map { ShareGlucoseData(sgv: $0.sgv, date: $0.date / 1000, direction: $0.direction) }
             .sorted { $0.date < $1.date }
         var status = (try? JSONSerialization.jsonObject(with: await deviceStatus) as? [[String: Any]])?.first
-        if status == nil, let latest = try? await get(credentials, "/api/v1/devicestatus.json", DeviceStatusSummary.latestRecordQuery) {
+        if status == nil, let latest = try? await get(credentials, timeout, "/api/v1/devicestatus.json", DeviceStatusSummary.latestRecordQuery) {
             status = (try? JSONSerialization.jsonObject(with: latest) as? [[String: Any]])?.first
         }
         let treatmentList = (try? JSONSerialization.jsonObject(with: await treatments) as? [[String: Any]]) ?? []
@@ -60,7 +69,7 @@ enum StandaloneFetcher {
         return build(glucose: glucose, status: status.map { DeviceStatusSummary.parse($0, showsCone: base?.cone.isEmpty == false) }, treatments: treatmentList, base: base, now: now)
     }
 
-    private static func get(_ credentials: WatchCredentials, _ path: String, _ parameters: [String: String]) async throws -> Data {
+    private static func get(_ credentials: WatchCredentials, _ timeout: TimeInterval, _ path: String, _ parameters: [String: String]) async throws -> Data {
         var components = URLComponents(string: credentials.nightscoutURL)
         components?.path = path
         var items = parameters.map { URLQueryItem(name: $0.key, value: $0.value) }
@@ -70,7 +79,7 @@ enum StandaloneFetcher {
         components?.queryItems = items
         guard let url = components?.url else { throw FetchError.badResponse }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 20
+        request.timeoutInterval = timeout
         let (data, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw FetchError.badResponse }
         return data
