@@ -17,21 +17,21 @@ struct LoopAPNSRemoteView: View {
                 GridItem(.flexible(), spacing: 16),
             ]
 
-            if viewModel.loopAPNSSetup {
+            let state = RemoteCommandScreen.State.current
+            if state.loopAPNSSetup {
                 // Show Loop APNS command buttons if APNS setup configured
                 LazyVGrid(columns: columns, spacing: 16) {
-                    CommandButtonView(command: "Meal", iconName: "fork.knife", destination: LoopAPNSCarbsView())
-                    CommandButtonView(command: "Bolus", iconName: "syringe", destination: LoopAPNSBolusView())
-                    CommandButtonView(command: "Overrides", iconName: "slider.horizontal.3", destination: OverridePresetsView(), isActive: activeOverrideNote.value != nil)
-                    if ProfileRemote.loop.supportsAny(in: ProfileRemote.loop.acceptedCommands(profileDocument: remoteCommands.value, loopDeviceStatus: loopRemoteCommands.value)) {
-                        CommandButtonView(command: "Profiles", iconName: "arrow.triangle.2.circlepath", destination: TherapyProfilesView(remote: .loop))
-                    } else {
-                        UnavailableCommandButtonView(
-                            command: "Profiles",
-                            iconName: "arrow.triangle.2.circlepath",
-                            title: "Profiles Not Available",
-                            message: "Loop has not said it accepts profile commands. It does once it has a pump and a maximum basal rate set up and can receive remote commands. An older Loop also needs the Profile Save & Load customization, added with the Loop and Learn Customization Select script."
-                        )
+                    ForEach(RemoteCommandScreen.entries(for: state), id: \.self) { entry in
+                        if entry.isAvailable {
+                            CommandButtonView(command: entry.screen.title, iconName: entry.screen.icon, destination: entry.destination, isActive: entry.screen == .overrides && activeOverrideNote.value != nil)
+                        } else {
+                            UnavailableCommandButtonView(
+                                command: entry.screen.title,
+                                iconName: entry.screen.icon,
+                                title: "Profiles Not Available",
+                                message: "Loop has not said it accepts profile commands. It does once it has a pump and a maximum basal rate set up and can receive remote commands. An older Loop also needs the Profile Save & Load customization, added with the Loop and Learn Customization Select script."
+                            )
+                        }
                     }
                 }
                 .padding(.horizontal)
