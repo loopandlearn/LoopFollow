@@ -85,6 +85,10 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
     var statsSMBData: [bolusGraphStruct] = []
     var statsCarbData: [carbGraphStruct] = []
     var statsBasalData: [basalGraphStruct] = []
+    var statsTempBasalEntries: [StatsDataService.TempBasalEntry] = []
+    /// The end of the latest Statistics download, for glucose and for treatments.
+    var statsBGDownloadedThrough: TimeInterval?
+    var statsTreatmentsDownloadedThrough: TimeInterval?
     var overrideGraphData: [DataStructs.overrideStruct] = []
     var tempTargetGraphData: [DataStructs.tempTargetStruct] = []
     var predictionData: [ShareGlucoseData] = []

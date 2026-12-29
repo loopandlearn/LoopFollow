@@ -18,8 +18,12 @@ class StatsDataService {
 
     private let dataFetcher: StatsDataFetcher
 
-    /// Stores raw temp basal entries with rate and duration
-    var tempBasalEntries: [TempBasalEntry] = []
+    /// Raw temp basal entries with rate and duration. They are kept with the other downloaded
+    /// data, so every Statistics screen that skips the download has them.
+    var tempBasalEntries: [TempBasalEntry] {
+        get { mainViewController?.statsTempBasalEntries ?? [] }
+        set { mainViewController?.statsTempBasalEntries = newValue }
+    }
 
     /// Structure to hold temp basal data for calculations
     struct TempBasalEntry {
@@ -45,6 +49,13 @@ class StatsDataService {
         daysToAnalyze = daysBetween + 1
     }
 
+    /// Whether a download that ended at `downloadedThrough` reaches the end of a range.
+    /// A download stops at the end of its range, so a range with a later end needs a new one.
+    static func reachesEnd(_ end: TimeInterval, downloadedThrough: TimeInterval?) -> Bool {
+        guard let downloadedThrough else { return false }
+        return downloadedThrough >= end
+    }
+
     func ensureDataAvailable(onProgress: @escaping () -> Void, completion: @escaping () -> Void) {
         guard let mainVC = mainViewController else {
             completion()
@@ -65,9 +76,11 @@ class StatsDataService {
         let basalDataCount = mainVC.statsBasalData.filter { $0.date >= cutoffTime && $0.date <= endTime }.count
 
         let minExpectedBGEntries = max(daysToAnalyze * 6, 12)
-        let hasEnoughBGData = bgDataCount >= minExpectedBGEntries && (oldestBG ?? endTime) <= cutoffTime + (24 * 60 * 60)
+        let hasEnoughBGData = Self.reachesEnd(endTime, downloadedThrough: mainVC.statsBGDownloadedThrough) &&
+            bgDataCount >= minExpectedBGEntries && (oldestBG ?? endTime) <= cutoffTime + (24 * 60 * 60)
         let minExpectedTreatmentEntries = max(daysToAnalyze, 1)
-        let hasEnoughTreatmentData = (bolusDataCount + carbDataCount + basalDataCount) >= minExpectedTreatmentEntries &&
+        let hasEnoughTreatmentData = Self.reachesEnd(endTime, downloadedThrough: mainVC.statsTreatmentsDownloadedThrough) &&
+            (bolusDataCount + carbDataCount + basalDataCount) >= minExpectedTreatmentEntries &&
             (oldestBolus ?? endTime) <= cutoffTime + (24 * 60 * 60) &&
             (oldestCarb ?? endTime) <= cutoffTime + (24 * 60 * 60) &&
             (oldestBasal ?? endTime) <= cutoffTime + (24 * 60 * 60)
