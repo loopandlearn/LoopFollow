@@ -829,6 +829,20 @@ struct BGAnnouncementTests {
             == "Blodsockret är 7.8 och det har minskat med 1.0")
     }
 
+    @Test("Greek is spoken by the Greek voice with a decimal comma")
+    func greek() {
+        let us = Locale(identifier: "en_US")
+        #expect(BGAnnouncement.text(current: 121, previous: 120, language: "el", mmol: false, locale: us)
+            == "Η γλυκόζη είναι 121 και είναι σταθερή")
+        #expect(BGAnnouncement.text(current: 160, previous: 150, language: "el", mmol: false, locale: us)
+            == "Η γλυκόζη είναι 160 και ανέβηκε κατά 10")
+        for locale in [us, swedish] {
+            #expect(BGAnnouncement.text(current: 140, previous: 158, language: "el", mmol: true, locale: locale)
+                == "Η γλυκόζη είναι 7,8 και έπεσε κατά 1,0")
+        }
+        #expect(BGAnnouncement.voiceLanguageCode(forAppLanguage: "el") == "el-GR")
+    }
+
     @Test("an unknown language speaks English with the US voice")
     func fallback() {
         #expect(BGAnnouncement.text(current: 100, previous: 100, language: "xx", mmol: false, locale: swedish)
