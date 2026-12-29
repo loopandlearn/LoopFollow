@@ -21,6 +21,7 @@ jobs:
     name: Check status to decide whether to build
     permissions:
       contents: write
+      actions: write # to cancel the run
     outputs:
       NEW_COMMITS: ${{ steps.sync.outputs.has_new_commits }}
       IS_SECOND_IN_MONTH: ${{ steps.date-check.outputs.is_second_instance }}
@@ -100,21 +101,14 @@ jobs:
             echo "is_second_instance=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # When a scheduled run finds nothing new to build, cancel the run so it shows
-  # as "cancelled" instead of "success" — a green check should always mean a
-  # new build was made.
-  cancel_when_no_build:
-    needs: check_status
-    name: Cancel run when there is nothing to build
-    runs-on: ubuntu-26.04
-    permissions:
-      actions: write
-    if: |
-      github.event_name == 'schedule' &&
-        !(vars.SCHEDULED_BUILD != 'false' && needs.check_status.outputs.IS_SECOND_IN_MONTH == 'true') &&
-        !(vars.SCHEDULED_SYNC != 'false' && needs.check_status.outputs.NEW_COMMITS == 'true')
-    steps:
-      - name: Cancel the run
+      # When a scheduled run finds nothing new to build, cancel the run so it shows
+      # as "cancelled" instead of "success" — a green check should always mean a
+      # new build was made.
+      - name: Cancel run when there is nothing to build
+        if: |
+          github.event_name == 'schedule' &&
+            !(vars.SCHEDULED_BUILD != 'false' && steps.date-check.outputs.is_second_instance == 'true') &&
+            !(vars.SCHEDULED_SYNC != 'false' && steps.sync.outputs.has_new_commits == 'true')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
