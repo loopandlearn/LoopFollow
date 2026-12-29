@@ -121,13 +121,15 @@ struct HubModeTests {
         #expect(HubAlarmSounds.notificationName(for: .custom(id)) == "lfhub-\(id.uuidString).caf")
     }
 
-    @Test("client settings always carry the phone's locale facts")
+    @Test("client settings always carry the phone's locale facts and the contact names")
     func clientSettings() {
         let settings = HubClient.currentClientSettings()
         #expect(settings["timeZone"] as? String == TimeZone.current.identifier)
         #expect(settings["decimalSeparator"] is String)
         #expect(settings["timeFormat"] is String)
-        for key in settings.keys where !["timeZone", "decimalSeparator", "timeFormat"].contains(key) {
+        #expect(settings["minusSign"] as? String == HubClient.minusSign())
+        let computed = ["timeZone", "decimalSeparator", "minusSign", "timeFormat", "contactNames", "calendarTitle", "calendarSource"]
+        for key in settings.keys where !computed.contains(key) {
             #expect(HubClient.clientSettingKeys.contains(key))
         }
     }

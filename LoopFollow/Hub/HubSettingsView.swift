@@ -18,6 +18,9 @@ struct HubSettingsView: View {
     @ObservedObject private var unrecognizedByHub = HubClient.shared.unrecognizedByHub
     @ObservedObject private var lfKeyId = Storage.shared.lfKeyId
     @ObservedObject private var lfApnsKey = Storage.shared.lfApnsKey
+    @ObservedObject private var contactEnabled = Storage.shared.contactEnabled
+    @ObservedObject private var writeCalendarEvent = Storage.shared.writeCalendarEvent
+    @ObservedObject private var icloud = HubClient.shared.icloud
 
     @State private var urlInput = Storage.shared.hubURL.value
     @State private var setupToken = ""
@@ -38,6 +41,8 @@ struct HubSettingsView: View {
     @State private var scanningInvite = false
 
     @State private var status: HubClient.Status?
+    /// The hub's iCloud writing, read while the hub offers it and holds this device's account.
+    @State private var icloudStatus: HubClient.ICloudStatus?
     /// The newest LF Hub for the hub's channel; nil until known.
     @State private var latestHubVersion: String?
     @State private var statusError: String?
@@ -465,6 +470,21 @@ struct HubSettingsView: View {
             }
         }
 
+        if offers(HubClient.icloudContactFeature) || offers(HubClient.icloudCalendarFeature) {
+            Section(
+                header: Text("Watch Face"),
+                footer: Text(offers(HubClient.icloudCalendarFeature)
+                    ? "LF Hub can update the LoopFollow contact photo and calendar event in your iCloud, so your Apple Watch can show the last reading LF Hub received while LoopFollow sleeps."
+                    : "LF Hub can update the LoopFollow contact photo in your iCloud, so your Apple Watch can show the last reading LF Hub received while LoopFollow sleeps.")
+            ) {
+                NavigationLink(value: SettingsRoute.hubICloud) {
+                    row("iCloud for LF Hub", HubICloud.statusTitle(configured: icloud.value?.configured == true,
+                                                                   status: icloud.value?.status),
+                        color: HubICloud.statusNeedsUser(icloud.value?.status) ? .red : .secondary)
+                }
+            }
+        }
+
         if isAdmin, offers("invites") {
             Section(footer: Text("An invite lets one more phone follow \(patientDisplayName) as a member.")) {
                 Button {
@@ -530,6 +550,10 @@ struct HubSettingsView: View {
         facts.sourcesDiffer = HubSourceSync.shared.isActive && HubSourceSync.shared.differsFromHub
         facts.drivesAlarms = HubClient.shared.drivesAlarms
         facts.hubProblems = hubProblems.value
+        facts.contactViaHub = offers(HubClient.icloudContactFeature) && contactEnabled.value
+        facts.calendarViaHub = offers(HubClient.icloudCalendarFeature) && writeCalendarEvent.value
+        if facts.calendarViaHub { facts.calendar = HubCalendar.selected() }
+        facts.icloud = icloudStatus
         return HubChecklist.items(status: status, error: statusError, facts: facts, now: Date())
     }
 
@@ -652,6 +676,13 @@ struct HubSettingsView: View {
             LogManager.shared.log(category: .hub, message: "Hub status failed: \(error.localizedDescription)")
             statusError = HubClient.userMessage(for: error)
             return
+        }
+        if offers(HubClient.icloudContactFeature) || offers(HubClient.icloudCalendarFeature),
+           icloud.value?.configured == true
+        {
+            icloudStatus = try? await HubClient.shared.icloudStatus()
+        } else {
+            icloudStatus = nil
         }
         guard offers("devices") else {
             devices = []

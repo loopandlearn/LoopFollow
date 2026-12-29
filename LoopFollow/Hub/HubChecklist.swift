@@ -26,11 +26,12 @@ enum HubChecklist {
         case dataSource(dexcom: Bool)
         case sendSources
         case askAdmin
+        case openICloud
     }
 
     struct Item: Identifiable, Equatable {
         enum ID {
-            case hub, version, mode, notifications, alarmKit, liveActivity, apnKey, push, source, confirmed
+            case hub, version, mode, notifications, alarmKit, liveActivity, apnKey, push, source, confirmed, icloud
         }
 
         let id: ID
@@ -59,6 +60,14 @@ enum HubChecklist {
         var sourcesDiffer = false
         var drivesAlarms = true
         var hubProblems: [String] = []
+        /// The hub offers to write the contact images to iCloud and the contact setting is on.
+        var contactViaHub = false
+        /// The hub offers to write the calendar event to iCloud and Save BG to Calendar is on.
+        var calendarViaHub = false
+        /// The calendar picked in LoopFollow; nil when none or unknown.
+        var calendar: CalendarChoice?
+        /// The hub's iCloud writing as last read; nil until read.
+        var icloud: HubClient.ICloudStatus?
     }
 
     /// The checklist for the hub's status; only the hub item when it did not answer, and
@@ -127,8 +136,32 @@ enum HubChecklist {
                 confirmed.fix = .retry
             }
             items.append(confirmed)
+            // After the alarms' item: the contact images and the calendar event do not hold up the alarms.
+            if let icloud = icloudItem(status, facts: facts, now: now) { items.append(icloud) }
         }
         return items
+    }
+
+    /// Whether the hub writes the contact images and the calendar event, while it is set up
+    /// to; nil otherwise.
+    static func icloudItem(_ status: HubClient.Status, facts: Facts, now: Date) -> Item? {
+        guard facts.contactViaHub || facts.calendarViaHub, status.device.icloud?.configured == true else { return nil }
+        let parts = HubICloud.Parts(contact: facts.contactViaHub, calendar: facts.calendarViaHub)
+        var item = Item(id: .icloud, title: "LF Hub updates the \(parts.noun)")
+        var problems = facts.icloud.map { HubICloud.problems($0, now: now, parts: parts) }
+            ?? (HubICloud.statusNeedsUser(status.device.icloud?.status)
+                ? [HubICloud.statusDetail(status.device.icloud?.status, parts: parts)].compactMap { $0 } : [])
+        if let calendar = HubCalendar.problem(writing: facts.calendarViaHub, hubMode: facts.hubMode,
+                                              selected: facts.calendar,
+                                              state: facts.icloud?.calendar?.state)
+        {
+            problems.append(calendar)
+        }
+        if !problems.isEmpty {
+            item.problem = problems.joined(separator: " ")
+            item.fix = .openICloud
+        }
+        return item
     }
 
     /// The permissions LF Hub's notifications, alarms and Live Activity need on this phone.
@@ -208,7 +241,7 @@ enum HubChecklist {
             await HubClient.shared.registerAgain()
         case .sendSources:
             await HubSourceSync.shared.retry()
-        case .retry, .goToAPN, .dataSource, .askAdmin:
+        case .retry, .goToAPN, .dataSource, .askAdmin, .openICloud:
             break
         }
     }
@@ -307,6 +340,9 @@ struct HubChecklistRows: View {
                 .fixedSize()
         case .askAdmin:
             Text("Ask an admin").font(.caption).foregroundColor(.secondary).fixedSize()
+        case .openICloud:
+            NavigationLink("iCloud", value: SettingsRoute.hubICloud)
+                .fixedSize()
         default:
             Button(title(fix)) { onFix(fix) }
                 .buttonStyle(.bordered)
@@ -324,7 +360,7 @@ struct HubChecklistRows: View {
         case .turnOnLiveActivity: return "Turn On"
         case .registerAgain: return "Register Again"
         case .sendSources: return "Send"
-        case .goToAPN, .dataSource, .askAdmin: return ""
+        case .goToAPN, .dataSource, .askAdmin, .openICloud: return ""
         }
     }
 }
