@@ -45,6 +45,9 @@ final class LiveActivityManager {
         )
         StorageReadiness.whenReady { [weak self] in
             self?.recordCarriedOverActivities()
+            Task { @MainActor [weak self] in
+                self?.adoptUnboundPushToStartActivity(trigger: "launch")
+            }
         }
         startPushToStartTokenObservation()
         startActivityUpdatesObservation()
@@ -185,17 +188,13 @@ final class LiveActivityManager {
         // near-term renewal isn't silently blocked by the 5-minute base interval.
         Storage.shared.laPushToStartBackoff.value = 0
 
-        // If we already have a current activity and this is a different one, it's likely
-        // the new push-to-start LA replacing an old one. End the old, then bind the new.
+        // A different current activity is the one this push-to-start LA replaces;
+        // it ends with the other orphans once the new one is bound.
         if let old = current, old.id != activity.id {
             LogManager.shared.log(
                 category: .general,
                 message: "[LA] activityUpdates: replacing old=\(old.id) with new=\(activity.id)"
             )
-            let oldActivity = old
-            Task {
-                await oldActivity.end(nil, dismissalPolicy: .immediate)
-            }
         } else if current?.id == activity.id {
             LogManager.shared.log(
                 category: .general,
@@ -234,6 +233,36 @@ final class LiveActivityManager {
             pendingForegroundRestart = false
         }
         bind(to: activity, logReason: "push-to-start-adopt")
+        // The adopted activity supersedes every other one, including earlier
+        // push-to-start activities that were never adopted.
+        endOrphanedActivities()
+    }
+
+    /// Adopts a running activity the app has never bound. Such an activity came from
+    /// push-to-start, possibly while the app was not running, so `activityUpdates`
+    /// does not deliver it. The newest one wins.
+    @MainActor
+    @discardableResult
+    private func adoptUnboundPushToStartActivity(trigger: String) -> Bool {
+        guard current == nil,
+              Storage.shared.laEnabled.value,
+              ActivityAuthorizationInfo().areActivitiesEnabled
+        else { return false }
+        let storedId = Storage.shared.laBoundActivityId.value
+        guard !storedId.isEmpty else { return false }
+        let boundIds: Set<String> = [storedId, launchBoundActivityId ?? storedId]
+        let unbound = Activity<GlucoseLiveActivityAttributes>.activities.filter {
+            $0.activityState == .active && !boundIds.contains($0.id) && !endedOrphanIDs.contains($0.id)
+        }
+        guard let newest = unbound.max(by: { $0.content.state.seq < $1.content.state.seq }) else {
+            return false
+        }
+        LogManager.shared.log(
+            category: .general,
+            message: "[LA] \(trigger): adopting unbound activity id=\(newest.id) (unbound=\(unbound.count))"
+        )
+        adoptPushToStartActivity(newest)
+        return true
     }
 
     /// Fires before the app loses focus (lock screen, home button, etc.).
@@ -1188,6 +1217,11 @@ final class LiveActivityManager {
             LogManager.shared.log(category: .general, message: "[LA] refresh: LA update skipped — areActivitiesEnabled=false reason=\(reason)")
             return
         }
+        if current == nil {
+            MainActor.assumeIsolated {
+                _ = adoptUnboundPushToStartActivity(trigger: "refresh")
+            }
+        }
         if current == nil,
            let existing = Activity<GlucoseLiveActivityAttributes>.activities.first(where: { $0.activityState == .active })
         {
@@ -1308,7 +1342,6 @@ final class LiveActivityManager {
     // MARK: - Binding / Lifecycle
 
     /// Ends any Live Activities of this type that are not the one currently tracked.
-    /// Called on app launch to clean up cards left behind by a previous crash.
     private func endOrphanedActivities() {
         for activity in Activity<GlucoseLiveActivityAttributes>.activities {
             guard activity.id != current?.id else { continue }

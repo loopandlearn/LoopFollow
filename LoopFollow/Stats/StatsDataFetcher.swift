@@ -24,10 +24,11 @@ class StatsDataFetcher {
         }
 
         var parameters: [String: String] = [:]
-        let utcISODateFormatter = ISO8601DateFormatter()
         let startDate = dataService?.startDate ?? dateTimeUtils.displayCalendar().date(byAdding: .day, value: -1 * days, to: Date())!
-        parameters["count"] = "\(days * globalVariables.maxExpectedUploaders * 24 * 60 / 5)"
-        parameters["find[dateString][$gte]"] = utcISODateFormatter.string(from: startDate)
+        parameters["count"] = "\(days * 24 * 60)"
+        let endDate = dataService?.endDate ?? Date()
+        parameters["find[date][$gte]"] = "\(Int(startDate.timeIntervalSince1970 * 1000))"
+        parameters["find[date][$lte]"] = "\(Int(endDate.timeIntervalSince1970 * 1000))"
         parameters["find[type][$ne]"] = "cal"
 
         NightscoutUtils.executeRequest(eventType: .sgv, parameters: parameters) { (result: Result<[ShareGlucoseData], Error>) in
@@ -345,7 +346,7 @@ class StatsDataFetcher {
                 continue
             }
 
-            var duration = currentEntry["duration"] as? Double ?? 0.0
+            var duration = (currentEntry["durationInMilliseconds"] as? Double).map { $0 / 60000.0 } ?? currentEntry["duration"] as? Double ?? 0.0
 
             // Store raw temp basal entry for stats calculation
             // Adjust duration if it overlaps with next temp basal
@@ -382,7 +383,7 @@ class StatsDataFetcher {
                    let priorDateParsed = NightscoutUtils.parseDate(rawPrior)
                 {
                     let priorDateTimeStamp = priorDateParsed.timeIntervalSince1970
-                    let priorDuration = priorEntry?["duration"] as? Double ?? 0.0
+                    let priorDuration = (priorEntry?["durationInMilliseconds"] as? Double).map { $0 / 60000.0 } ?? priorEntry?["duration"] as? Double ?? 0.0
                     let priorEndTime = priorDateTimeStamp + (priorDuration * 60)
 
                     if (dateTimeStamp - priorEndTime) > 15 {
