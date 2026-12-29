@@ -20,6 +20,8 @@ struct LoopAPNSCarbsView: View {
     @State private var foodType = ""
     /// Off each time the screen opens.
     @State private var bolusRecommended = false
+    /// What the confirmation shows and the send uses, decided when Send is tapped.
+    @State private var confirmsCarbsWithBolus = false
     @State private var consumedDate = Date()
     @State private var showDatePickerSheet = false
     @State private var showAbsorptionPickerSheet = false
@@ -490,6 +492,12 @@ struct LoopAPNSCarbsView: View {
 
                 otpTimeRemaining = newOtpTimeRemaining
             }
+            .onChange(of: carbsWithBolusAvailable) { available in
+                // The switch is hidden while Loop does not offer the bolus, so it must not stay on unseen.
+                if !available {
+                    bolusRecommended = false
+                }
+            }
             .alert(isPresented: $showAlert) {
                 switch alertType {
                 case .success:
@@ -511,7 +519,7 @@ struct LoopAPNSCarbsView: View {
                     timeFormatter.timeStyle = .short
                     timeFormatter.dateStyle = .short
                     let carbsText = "Send \(Int(carbsAmount.doubleValue(for: .gram())))g of carbs with \(absorptionConfirmationText)h absorption time at \(timeFormatter.string(from: consumedDate))?"
-                    if sendsRecommendedBolus {
+                    if confirmsCarbsWithBolus {
                         return Alert(
                             title: Text("Confirm Carbs and Bolus"),
                             message: Text("\(carbsText)\n\nLoop will also start its recommended bolus, never more than these carbs need or \(maxBolusText)."),
@@ -525,7 +533,7 @@ struct LoopAPNSCarbsView: View {
                         title: Text("Confirm Carbs"),
                         message: Text(carbsText),
                         primaryButton: .default(Text("Send")) {
-                            sendCarbsConfirmed()
+                            sendCarbsConfirmed(withBolus: false)
                         },
                         secondaryButton: .cancel()
                     )
@@ -572,11 +580,20 @@ struct LoopAPNSCarbsView: View {
             return
         }
 
+        confirmsCarbsWithBolus = sendsRecommendedBolus
         alertType = .confirmation
         showAlert = true
     }
 
-    private func sendCarbsConfirmed() {
+    /// Sends what the user confirmed. `withBolus` is the choice the confirmation showed, not the switch as it is now.
+    private func sendCarbsConfirmed(withBolus confirmedWithBolus: Bool) {
+        guard let command = LoopCarbsWithBolus.command(confirmedWithBolus: confirmedWithBolus, availableNow: carbsWithBolusAvailable) else {
+            alertMessage = LoopCarbsWithBolus.noLongerAvailableMessage
+            alertType = .error
+            showAlert = true
+            return
+        }
+        let withBolus = command == .carbsWithBolus
         isLoading = true
 
         // Extract OTP from QR code URL
@@ -611,7 +628,6 @@ struct LoopAPNSCarbsView: View {
         )
 
         let apnsService = LoopAPNSService()
-        let withBolus = sendsRecommendedBolus
         let completion: (Bool, String?) -> Void = { success, errorMessage in
             DispatchQueue.main.async {
                 self.isLoading = false
@@ -665,7 +681,7 @@ struct LoopAPNSCarbsView: View {
             DispatchQueue.main.async {
                 switch result {
                 case .success:
-                    self.sendCarbsConfirmed()
+                    self.sendCarbsConfirmed(withBolus: true)
                 case let .unavailable(message):
                     self.alertMessage = message
                     self.alertType = .error

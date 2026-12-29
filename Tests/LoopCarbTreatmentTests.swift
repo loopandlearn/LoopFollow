@@ -13,6 +13,14 @@ struct LoopCarbsWithBolusTests {
         #expect(!LoopCarbsWithBolus.isAvailable(remoteType: .loopAPNS, device: "Trio", loopRemoteCommands: ["carbs-bolus-entry"]))
         #expect(!LoopCarbsWithBolus.isAvailable(remoteType: .trc, device: "Loop", loopRemoteCommands: ["carbs-bolus-entry"]))
     }
+
+    @Test("sends what the user confirmed, or nothing")
+    func confirmedCommand() {
+        #expect(LoopCarbsWithBolus.command(confirmedWithBolus: true, availableNow: true) == .carbsWithBolus)
+        #expect(LoopCarbsWithBolus.command(confirmedWithBolus: true, availableNow: false) == nil)
+        #expect(LoopCarbsWithBolus.command(confirmedWithBolus: false, availableNow: true) == .carbs)
+        #expect(LoopCarbsWithBolus.command(confirmedWithBolus: false, availableNow: false) == .carbs)
+    }
 }
 
 struct LoopCarbTreatmentTests {
