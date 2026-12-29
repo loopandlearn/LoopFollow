@@ -229,6 +229,13 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
         // A remote meal edit/delete changes the carb marks on the chart, whichever screen sent it.
         notificationCenter.addObserver(self, selector: #selector(handleRemoteMealCommandDidComplete), name: .remoteMealCommandDidComplete, object: nil)
 
+        // Pending alerts outlive the process, and on a cold start the app can become active
+        // before the observers above exist, so alerts scheduled before a force-quit are
+        // cancelled here. A background launch keeps them until the app comes to the foreground.
+        if UIApplication.shared.applicationState != .background {
+            BackgroundAlertManager.shared.stopBackgroundAlert()
+        }
+
         #if !targetEnvironment(macCatalyst)
             notificationCenter.addObserver(self, selector: #selector(navigateOnLAForeground), name: .liveActivityDidForeground, object: nil)
         #endif
