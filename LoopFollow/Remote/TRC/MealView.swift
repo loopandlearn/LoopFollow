@@ -8,6 +8,7 @@ import SwiftUI
 struct MealView: View {
     @Environment(\.presentationMode) private var presentationMode
     @State private var carbs = HKQuantity(unit: .gram(), doubleValue: 0.0)
+    @State private var now = Date()
     @State private var protein = HKQuantity(unit: .gram(), doubleValue: 0.0)
     @State private var fat = HKQuantity(unit: .gram(), doubleValue: 0.0)
     @State private var bolusAmount = HKQuantity(unit: .internationalUnit(), doubleValue: 0.0)
@@ -40,6 +41,7 @@ struct MealView: View {
 
     enum AlertType {
         case confirmMeal
+        case bolusInProgress
         case statusSuccess
         case statusFailure
         case validationError
@@ -49,6 +51,10 @@ struct MealView: View {
         NavigationView {
             VStack {
                 Form {
+                    if mealWithBolus.value, bolusAmount.doubleValue(for: .internationalUnit()) > 0 {
+                        BolusInProgressSection(now: now)
+                    }
+
                     if !quickPickMeals.quickPickMeals.isEmpty {
                         Section(header: QuickPickSectionHeader(title: "Quick-Pick Meals", infoText: QuickPickSectionHeader.mealInfoText)) {
                             ScrollView(.horizontal, showsIndicators: false) {
@@ -162,7 +168,14 @@ struct MealView: View {
                                 return
                             }
                             if !showAlert {
-                                alertType = .confirmMeal
+                                if bolusAmount.doubleValue(for: .internationalUnit()) > 0,
+                                   let estimate = BolusInProgress.current()
+                                {
+                                    alertMessage = BolusInProgress.alertMessage(estimate)
+                                    alertType = .bolusInProgress
+                                } else {
+                                    alertType = .confirmMeal
+                                }
                                 showAlert = true
                             }
                         }
@@ -190,6 +203,7 @@ struct MealView: View {
                 .navigationBarTitleDisplayMode(.inline)
             }
             .remoteCommandOrigin($origin)
+            .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now = $0 }
             .onAppear {
                 selectedTime = nil
                 isScheduling = false
@@ -271,6 +285,18 @@ struct MealView: View {
                                 } else {
                                     self.sendMealCommand()
                                 }
+                            }
+                        }),
+                        secondaryButton: .cancel()
+                    )
+                case .bolusInProgress:
+                    return Alert(
+                        title: Text("Bolus Probably Still Running"),
+                        message: Text(alertMessage ?? ""),
+                        primaryButton: .destructive(Text("Send Anyway"), action: {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                                alertType = .confirmMeal
+                                showAlert = true
                             }
                         }),
                         secondaryButton: .cancel()
