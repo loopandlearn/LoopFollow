@@ -28,7 +28,9 @@ final class DeviceStatusHistory {
     }
 
     private struct CacheFile: Codable {
-        static let currentVersion = 3
+        /// 4: samples carry the Apple Watch's battery; older caches are fetched again so scrubbing
+        /// back over them shows it.
+        static let currentVersion = 4
         let version: Int
         let url: String
         let state: DeviceStatusHistoryState

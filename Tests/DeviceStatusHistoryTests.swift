@@ -36,6 +36,7 @@ struct DeviceStatusHistoryParserTests {
         let record = try json("""
         {"created_at": "2026-09-27T10:00:30.000Z", "device": "Trio",
          "pump": {"reservoir": 120.5, "battery": {"percent": 80}}, "uploader": {"battery": 55},
+         "watchBattery": {"battery": 64, "isCharging": true, "timestamp": "2026-09-27T09:58:00Z"},
          "openaps": {"iob": {"iob": 2.5, "activity": 0.0425, "time": "2026-09-27T10:00:00Z"},
                      "suggested": {"deliverAt": "2026-09-27T10:00:10.123Z", "bg": 142, "COB": 12.5,
                                    "ISF": 45.2, "sensitivityRatio": 1.15, "eventualBG": 130,
@@ -59,6 +60,8 @@ struct DeviceStatusHistoryParserTests {
         #expect(sample.reservoir == 120.5)
         #expect(sample.pumpBattery == 80)
         #expect(sample.uploaderBattery == 55)
+        #expect(sample.watchBattery == 64)
+        #expect(sample.watchCharging == true)
     }
 
     @Test("Loop's active override is kept")

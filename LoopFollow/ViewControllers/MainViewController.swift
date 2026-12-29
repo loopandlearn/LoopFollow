@@ -103,6 +103,8 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
     var noteGraphData: [DataStructs.noteStruct] = []
     var cgmSensorStates: [CGMSensorState] = []
     var deviceBatteryData: [DataStructs.batteryStruct] = []
+    /// When the Apple Watch's battery shown in the info table was reported; the row clears an hour later.
+    var watchBatteryReportedAt: Date?
     var lastCalDate: Double = 0
     var latestLoopStatusString = ""
     var latestCOB: CarbMetric?
