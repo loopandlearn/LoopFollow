@@ -21,6 +21,17 @@ struct LoopCarbsWithBolusTests {
         #expect(LoopCarbsWithBolus.command(confirmedWithBolus: false, availableNow: true) == .carbs)
         #expect(LoopCarbsWithBolus.command(confirmedWithBolus: false, availableNow: false) == .carbs)
     }
+
+    @Test("holds the recommendation until Nightscout shows the bolus or the hold ends")
+    func recommendationHold() {
+        let sent: TimeInterval = 1000
+        #expect(!LoopCarbsWithBolus.holdsRecommendation(sentAt: nil, latestNightscoutBolusAt: nil, now: sent))
+        #expect(LoopCarbsWithBolus.holdsRecommendation(sentAt: sent, latestNightscoutBolusAt: nil, now: sent + 3))
+        #expect(LoopCarbsWithBolus.holdsRecommendation(sentAt: sent, latestNightscoutBolusAt: sent - 60, now: sent + 3))
+        #expect(!LoopCarbsWithBolus.holdsRecommendation(sentAt: sent, latestNightscoutBolusAt: sent + 5, now: sent + 30))
+        #expect(LoopCarbsWithBolus.holdsRecommendation(sentAt: sent, latestNightscoutBolusAt: nil, now: sent + LoopCarbsWithBolus.recommendationHold - 1))
+        #expect(!LoopCarbsWithBolus.holdsRecommendation(sentAt: sent, latestNightscoutBolusAt: nil, now: sent + LoopCarbsWithBolus.recommendationHold))
+    }
 }
 
 struct LoopCarbTreatmentTests {

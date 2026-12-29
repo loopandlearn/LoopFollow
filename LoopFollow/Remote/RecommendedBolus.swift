@@ -12,6 +12,11 @@ enum RecommendedBolus {
               let at = Observable.shared.deviceRecBolusAt.value
         else { return nil }
         if let lastBolus = lastBolusAt(), lastBolus >= at { return nil }
+        if LoopCarbsWithBolus.holdsRecommendation(
+            sentAt: Storage.shared.loopCarbsWithBolusSentAt.value,
+            latestNightscoutBolusAt: MainViewController.shared?.bolusData.map(\.date).max(),
+            now: Date().timeIntervalSince1970
+        ) { return nil }
         return (units, at)
     }
 

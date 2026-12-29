@@ -26,4 +26,16 @@ enum LoopCarbsWithBolus {
     }
 
     static let noLongerAvailableMessage = "Loop no longer offers carbs with its recommended bolus. Nothing was sent."
+
+    /// How long a bolus recommendation is held back after the command, while Nightscout shows no bolus from after it.
+    static let recommendationHold: TimeInterval = 5 * 60
+
+    /// True while a recommendation must not be offered after carbs were sent with Loop's bolus: a loop cycle can
+    /// run between Loop saving the carbs and recording the bolus, and its recommendation covers the carbs again.
+    /// It ends when Nightscout shows a manual bolus from after the command, or after `recommendationHold`.
+    static func holdsRecommendation(sentAt: TimeInterval?, latestNightscoutBolusAt: TimeInterval?, now: TimeInterval) -> Bool {
+        guard let sentAt, now - sentAt < recommendationHold else { return false }
+        if let latestNightscoutBolusAt, latestNightscoutBolusAt >= sentAt { return false }
+        return true
+    }
 }
