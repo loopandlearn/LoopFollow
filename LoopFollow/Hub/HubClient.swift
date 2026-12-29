@@ -232,6 +232,7 @@ final class HubClient {
     enum HubError: LocalizedError {
         case notConnected
         case invalidURL
+        case notAHub
         case keyNotSaved
         case inviteNotValid
         case tooManyTries
@@ -242,6 +243,7 @@ final class HubClient {
             switch self {
             case .notConnected: return "Not connected to a hub."
             case .invalidURL: return "The hub URL is not valid."
+            case .notAHub: return "There is no LF Hub at this address. Check that it is the hub's own address, not the Nightscout address."
             case .keyNotSaved: return "The hub's key for this phone could not be saved."
             case .inviteNotValid: return "This invite has expired or was already used. Ask for a new one."
             case .tooManyTries: return "Too many tries. Wait a minute and try again."
@@ -619,14 +621,17 @@ final class HubClient {
     }
 
     /// The patient's devices at the hub, offered when joining; empty for a fresh hub.
-    /// A hub without the device list answers 404 and takes new devices only.
+    /// Every hub answers this call with a list or a refusal; 404, or an answer that is not
+    /// a device list, comes from another kind of server.
     func joinableDevices(url: String, setupToken: String) async throws -> DeviceList {
         let base = try Self.hubBase(url)
         let (data, code) = try await request("POST", "/v1/claim/devices", body: ["setupToken": setupToken],
                                              baseURL: base, key: nil)
         switch code {
-        case 200: return try Self.decoder.decode(DeviceList.self, from: data)
-        case 404: return DeviceList(devices: [])
+        case 200:
+            guard let list = try? Self.decoder.decode(DeviceList.self, from: data) else { throw HubError.notAHub }
+            return list
+        case 404: throw HubError.notAHub
         default: throw Self.httpError(code, data)
         }
     }
@@ -1197,6 +1202,7 @@ final class HubClient {
     /// Forgets the hub; Hub mode falls back to Silent Tune so the app alarms again.
     @MainActor private func localDisconnect() {
         deviceKey.clear()
+        Storage.shared.hubURL.value = ""
         uploads.forget()
         shareHubURL()
         setConfirmed(false, problems: [])

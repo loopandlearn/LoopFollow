@@ -19,7 +19,7 @@ struct HubSettingsView: View {
     @ObservedObject private var lfKeyId = Storage.shared.lfKeyId
     @ObservedObject private var lfApnsKey = Storage.shared.lfApnsKey
 
-    @State private var urlInput = Storage.shared.hubURL.value
+    @State private var urlInput = ""
     @State private var setupToken = ""
     @State private var patientName = ""
     @State private var deviceName = UIDevice.current.model
@@ -793,6 +793,7 @@ struct HubSettingsView: View {
     private func disconnect() async {
         busy = true
         await HubClient.shared.disconnect()
+        urlInput = ""
         status = nil
         statusError = nil
         devices = []

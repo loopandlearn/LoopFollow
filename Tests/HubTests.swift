@@ -475,6 +475,28 @@ final class HubUnavailableProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
+/// Answers every request to `host` with 200 and a web page.
+final class WebPageProtocol: URLProtocol {
+    static let host = "page.lfhub-tests.invalid"
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.host == host
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("<!DOCTYPE html><html></html>".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
 /// Leaving the hub changes HubClient.shared's connection, so these run in the same
 /// serialized suite as the other tests that do.
 extension HubForgottenTests {
@@ -507,6 +529,7 @@ extension HubForgottenTests {
         await client.disconnect()
         #expect(!client.isConnected)
         #expect(client.deviceKey.value.isEmpty)
+        #expect(storage.hubURL.value.isEmpty)
         #expect(client.pendingUnregistration.current?.key == "lfh_left")
         #expect(client.pendingUnregistration.current?.hubURL == "https://\(HubUnavailableProtocol.host)")
 
@@ -518,6 +541,24 @@ extension HubForgottenTests {
         await client.unregisterPending()
         #expect(client.pendingUnregistration.current == nil)
         await Self.stopBackgroundWork()
+    }
+
+    @Test("an address that answers 404 or a web page is reported as not a hub")
+    func addressWithoutHub() async {
+        URLProtocol.registerClass(HubSourcesProtocol.self)
+        URLProtocol.registerClass(WebPageProtocol.self)
+        defer {
+            URLProtocol.unregisterClass(HubSourcesProtocol.self)
+            URLProtocol.unregisterClass(WebPageProtocol.self)
+        }
+        for host in [HubSourcesProtocol.host, WebPageProtocol.host] {
+            do {
+                _ = try await HubClient.shared.joinableDevices(url: "https://\(host)", setupToken: "token")
+                Issue.record("\(host) was taken for a hub")
+            } catch {
+                #expect(HubClient.userMessage(for: error) == HubClient.HubError.notAHub.errorDescription)
+            }
+        }
     }
 
     @Test("a phone that joined with an invite does not send its own data sources, whatever its role")
