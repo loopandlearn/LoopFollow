@@ -17,7 +17,7 @@ env:
 jobs:
   # use a single runner for these sequential steps
   check_status:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     name: Check status to decide whether to build
     permissions:
       contents: write
@@ -123,7 +123,7 @@ jobs:
   build:
     name: Build
     needs: check_status
-    runs-on: xcode-27
+    runs-on: ${{ vars.XCODE_IMAGE_NAME || 'xcode-27' }}
     permissions:
       contents: write
     env:
@@ -185,7 +185,7 @@ jobs:
     name: Explain a missing runner
     needs: build
     if: always() && contains(fromJSON('["abandoned", "cancelled", "failure"]'), needs.build.result)
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout the shared actions
         uses: actions/checkout@v5
