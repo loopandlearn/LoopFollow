@@ -18,6 +18,11 @@ jobs:
       FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
       FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
       FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+      # Apple ID login for the App Group step (Portals). FASTLANE_SESSION skips the
+      # two-factor code and is generated once with `fastlane spaceauth -u <apple-id>`.
+      FASTLANE_USER: ${{ secrets.FASTLANE_USER }}
+      FASTLANE_PASSWORD: ${{ secrets.FASTLANE_PASSWORD }}
+      FASTLANE_SESSION: ${{ secrets.FASTLANE_SESSION }}
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v5
@@ -33,3 +38,6 @@ jobs:
 
       - name: Add identifiers
         run: bundle exec fastlane identifiers
+
+      - name: Add App Group
+        run: bundle exec fastlane app_group
