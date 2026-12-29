@@ -20,6 +20,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LFAppGroupBaseBundleID</key>
 	<string>com.$(unique_id).LoopFollow$(app_suffix)</string>
+	<key>NSContactsUsageDescription</key>
+	<string>LoopFollow redraws its BG contact for your watch face with each reading from LF Hub.</string>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>LoopFollow uses alarms so urgent glucose alerts from LF Hub reach you even when the phone is silenced or a Focus is on.</string>
 	<key>NSSupportsLiveActivities</key>

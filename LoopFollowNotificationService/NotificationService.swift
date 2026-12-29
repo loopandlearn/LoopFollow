@@ -40,6 +40,15 @@ final class NotificationService: UNNotificationServiceExtension {
         let userInfo = request.content.userInfo
         Self.log("received keys=\(userInfo.keys.compactMap { $0 as? String }.sorted())")
 
+        // The hub's "Latest BG" push redraws the contact images while the app sleeps in Hub mode.
+        if let values = userInfo["lfhubContact"] as? [String: Any] {
+            if let config = HubContactImage.sharedConfig, let reading = HubContactImage.Reading(values) {
+                Self.log("contact: \(HubContactImage.update(reading, config: config))")
+            } else {
+                Self.log("contact: not drawn (\(HubContactImage.sharedConfig == nil ? "the app shares no contact settings" : "unreadable values"))")
+            }
+        }
+
         // The hub stops a system alarm whose condition cleared or that Snooze All silenced.
         if let stop = userInfo["lfhubStopAlarmId"] as? String, let stopID = UUID(uuidString: stop) {
             #if canImport(AlarmKit)

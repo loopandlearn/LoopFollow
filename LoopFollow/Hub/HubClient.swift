@@ -225,7 +225,7 @@ final class HubClient {
     static let api = 1
     /// What this app supports, reported to the hub: delivery receipts for alarm pushes, and
     /// speaking the hub's Speak BG pushes.
-    static let features = ["receipts", "speak"]
+    static let features = ["receipts", "speak", "contactImage"]
     /// What the hub must provide before this app lets it deliver the alarms.
     static let requiredHubFeatures = ["receipts"]
 
@@ -466,7 +466,7 @@ final class HubClient {
         return [
             storage.units, storage.predictionToLoad, storage.downloadTreatments,
             storage.downloadDays, storage.showYesterdayLine, storage.bgUpdateDelay, storage.infoDisplayItems,
-            storage.persistentNotification, storage.speakBG, storage.speakBGAlways, storage.speakLowBG,
+            storage.persistentNotification, storage.contactEnabled, storage.speakBG, storage.speakBGAlways, storage.speakLowBG,
             storage.speakProactiveLowBG, storage.speakHighBG, storage.speakFastDropDelta, storage.speakLowBGLimit,
             storage.speakHighBGLimit, storage.speakLanguage,
         ]
