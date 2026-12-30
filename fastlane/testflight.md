@@ -268,7 +268,16 @@ Builds you start yourself always run. Xcode Cloud has no monthly schedule, so fo
 * The script builds only on the weekly run that falls on the 8th to 14th of the month (UTC). The other weekly runs stop within about a minute and show as failed, which is expected
 * Builds started by Branch Changes or Pull Request Changes are refused. Remove those start conditions
 
-Build again at least once every 90 days so your TestFlight build does not expire. Xcode Cloud builds your fork as it is; it does not update it from loopandlearn/LoopFollow first, as the GitHub build does.
+Build again at least once every 90 days so your TestFlight build does not expire.
+
+### Automatic updates
+
+When the workflow has the environment variable `LOOP_AUTO_UPDATE` set to `1`, `ci_scripts/ci_post_clone.sh` merges the latest branch of the same name (`main` or `dev`) from the repository the GitHub build syncs from (loopandlearn/LoopFollow, or LoopFollow_Second or LoopFollow_Third for those apps) before each build that runs. Your build is then up to date even if your fork isn't.
+
+* Your fork is never changed
+* This applies to every build of that workflow that runs, including one you start by hand
+* If your own changes conflict with the update, the build fails and the log says why. The LoopFollow you have installed is not affected
+* Without the variable, Xcode Cloud builds your fork as it is
 
 ### Build numbers: set Xcode Cloud's next build number first
 
