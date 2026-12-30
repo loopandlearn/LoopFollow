@@ -5,7 +5,6 @@ import CoreImage
 import Foundation
 @testable import LoopFollow
 import Testing
-import UIKit
 
 struct AlarmQRCodeTests {
     private func export(_ count: Int) -> AlarmSettingsExport {
@@ -32,6 +31,43 @@ struct AlarmQRCodeTests {
         return try JSONDecoder().decode(AlarmSettingsExport.self, from: json)
     }
 
+    private func render(_ text: String) throws -> CGImage {
+        try #require(QRCodeGenerator.generateQRCode(
+            from: text,
+            size: CGSize(width: 300, height: 300),
+            correctionLevel: AlarmQRCode.correctionLevel
+        )?.cgImage)
+    }
+
+    private func scan(_ image: CGImage) -> String? {
+        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
+                                  options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+        return (detector?.features(in: CIImage(cgImage: image)).first as? CIQRCodeFeature)?.messageString
+    }
+
+    @Test("a code of the maximum length scans and has sharp modules and a quiet zone")
+    func maxLength() throws {
+        let characters = Array("ABCDEFGHabcdefgh0123456")
+        let text = String((0 ..< AlarmQRCode.maxLength).map { characters[$0 * $0 % characters.count] })
+        let image = try render(text)
+        #expect(scan(image) == text)
+
+        let side = image.width
+        var gray = [UInt8](repeating: 0, count: side * side)
+        let context = try #require(CGContext(data: &gray, width: side, height: side, bitsPerComponent: 8,
+                                             bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(),
+                                             bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        #expect(gray.allSatisfy { $0 < 8 || $0 > 247 })
+
+        let dark = gray.indices.filter { gray[$0] < 128 }
+        let modulePixels = side / (165 + 8)
+        #expect(try #require(dark.map { $0 % side }.min()) >= 4 * modulePixels)
+        #expect(try #require(dark.map { $0 % side }.max()) < side - 4 * modulePixels)
+        #expect(try #require(dark.first) / side >= 4 * modulePixels)
+        #expect(try #require(dark.last) / side < side - 4 * modulePixels)
+    }
+
     @Test("five alarms fit as plain JSON", arguments: [1, 5])
     func plain(count: Int) throws {
         let export = export(count)
@@ -48,17 +84,7 @@ struct AlarmQRCodeTests {
         #expect(code.fits, "\(code.text.utf8.count) characters")
         #expect(code.isCompressed)
 
-        let image = try #require(QRCodeGenerator.generateQRCode(
-            from: code.text,
-            size: CGSize(width: 300, height: 300),
-            foregroundColor: .black,
-            backgroundColor: .white,
-            correctionLevel: AlarmQRCode.correctionLevel
-        )?.cgImage)
-        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
-                                  options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
-        let scanned = detector?.features(in: CIImage(cgImage: image)).first as? CIQRCodeFeature
-        #expect(scanned?.messageString == code.text)
+        #expect(try scan(render(code.text)) == code.text)
         #expect(try decode(code.text).alarms == export.alarms)
         #expect(try decode(code.text).alarmConfiguration == export.alarmConfiguration)
     }
