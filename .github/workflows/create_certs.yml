@@ -9,7 +9,7 @@ jobs:
   # One computer does everything. fastlane needs a Mac only to build the app.
   create_certs:
     name: Create Certificates
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     env:
       TEAMID: ${{ secrets.TEAMID }}
       GH_PAT: ${{ secrets.GH_PAT }}

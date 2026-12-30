@@ -362,6 +362,41 @@ platform :ios do
     report_identifiers(results)
   end
 
+  # Spaceship::ConnectAPI has no App Group support (and the App Store Connect API key
+  # cannot create or attach App Groups), so this uses the Developer Portal client with
+  # Apple ID credentials instead. Install the non-interactive session once locally with
+  # `bundle exec fastlane spaceauth -u <apple-id>` and pass it as FASTLANE_SESSION to skip
+  # the two-factor code in CI.
+  desc "Attach the #{APP_NAME} App Group to every identifier"
+  lane :app_group do
+    setup_ci if ENV['CI']
+
+    if ENV["FASTLANE_USER"].to_s.empty? || ENV["FASTLANE_PASSWORD"].to_s.empty?
+      UI.user_error!(
+        "Set FASTLANE_USER (Apple ID) and FASTLANE_PASSWORD, then run again. " \
+        "Add a FASTLANE_SESSION (from `fastlane spaceauth`) in CI to skip the two-factor code."
+      )
+    end
+    UI.important("No FASTLANE_SESSION set; the two-factor code may be asked interactively.") if ENV["CI"] && ENV["FASTLANE_SESSION"].to_s.empty?
+
+    Spaceship::Portal.login(nil, nil)
+    Spaceship::Portal.select_team(team_id: TEAMID) if TEAMID
+
+    app_group_id = "group.#{APP_IDENTIFIER}"
+    group = Spaceship::Portal::AppGroup.find(app_group_id)
+    group ||= Spaceship::Portal::AppGroup.create!(name: "#{APP_NAME} Group", group_id: app_group_id)
+    UI.message("Using App Group #{group.app_group_id} (#{group.name})")
+
+    [APP_IDENTIFIER, LA_IDENTIFIER, NOTIFICATION_SERVICE_IDENTIFIER, WATCH_IDENTIFIER, WATCH_WIDGETS_IDENTIFIER].each do |identifier|
+      app = Spaceship::Portal::App.find(identifier)
+      next if app.nil?
+      app = app.details
+      next if (app.associated_groups || []).any? { |g| g.group_id == app_group_id }
+      app.associate_groups([group])
+      UI.message("Attached App Group to #{identifier}")
+    end
+  end
+
   desc "Provision Certificates"
   lane :certs do
     setup_ci if ENV['CI']

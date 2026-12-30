@@ -9,7 +9,7 @@ on:
 jobs:
   warn:
     if: ${{ !github.event.repository.fork }}
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
 
     permissions:
       pull-requests: write
