@@ -47,6 +47,11 @@ extension RepeatSoundOption {
     }
 }
 
+extension CodingUserInfoKey {
+    /// Set to true to leave out alarm fields that hold their default value.
+    static let compactAlarms = CodingUserInfoKey(rawValue: "compactAlarms")!
+}
+
 struct Alarm: Identifiable, Codable, Equatable {
     var id: UUID = .init()
     var type: AlarmType
@@ -157,11 +162,15 @@ struct Alarm: Identifiable, Codable, Equatable {
     }
 
     func encode(to encoder: Encoder) throws {
+        // The decoder fills in the defaults, so a compact encoding leaves them out.
+        let full = encoder.userInfo[.compactAlarms] as? Bool != true
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(id, forKey: .id)
         try container.encode(type, forKey: .type)
         try container.encode(name, forKey: .name)
-        try container.encode(isEnabled, forKey: .isEnabled)
+        if full || !isEnabled {
+            try container.encode(isEnabled, forKey: .isEnabled)
+        }
         try container.encodeIfPresent(snoozedUntil, forKey: .snoozedUntil)
         try container.encodeIfPresent(aboveBG, forKey: .aboveBG)
         try container.encodeIfPresent(belowBG, forKey: .belowBG)
@@ -169,16 +178,32 @@ struct Alarm: Identifiable, Codable, Equatable {
         try container.encodeIfPresent(predictiveMinutes, forKey: .predictiveMinutes)
         try container.encodeIfPresent(delta, forKey: .delta)
         try container.encodeIfPresent(persistentMinutes, forKey: .persistentMinutes)
-        try container.encode(suppressIfRising, forKey: .suppressIfRising)
-        try container.encode(suppressIfFalling, forKey: .suppressIfFalling)
-        try container.encode(suppressIfCharging, forKey: .suppressIfCharging)
+        if full || suppressIfRising {
+            try container.encode(suppressIfRising, forKey: .suppressIfRising)
+        }
+        if full || suppressIfFalling {
+            try container.encode(suppressIfFalling, forKey: .suppressIfFalling)
+        }
+        if full || suppressIfCharging {
+            try container.encode(suppressIfCharging, forKey: .suppressIfCharging)
+        }
         try container.encodeIfPresent(monitoringWindow, forKey: .monitoringWindow)
         try container.encode(soundFile, forKey: .soundFile)
-        try container.encode(snoozeDuration, forKey: .snoozeDuration)
-        try container.encode(playSoundOption, forKey: .playSoundOption)
-        try container.encode(repeatSoundOption, forKey: .repeatSoundOption)
-        try container.encode(soundDelay, forKey: .soundDelay)
-        try container.encode(activeOption, forKey: .activeOption)
+        if full || snoozeDuration != 5 {
+            try container.encode(snoozeDuration, forKey: .snoozeDuration)
+        }
+        if full || playSoundOption != .always {
+            try container.encode(playSoundOption, forKey: .playSoundOption)
+        }
+        if full || repeatSoundOption != .always {
+            try container.encode(repeatSoundOption, forKey: .repeatSoundOption)
+        }
+        if full || soundDelay != 0 {
+            try container.encode(soundDelay, forKey: .soundDelay)
+        }
+        if full || activeOption != .always {
+            try container.encode(activeOption, forKey: .activeOption)
+        }
         try container.encodeIfPresent(missedBolusPrebolusWindow, forKey: .missedBolusPrebolusWindow)
         try container.encodeIfPresent(missedBolusIgnoreSmallBolusUnits, forKey: .missedBolusIgnoreSmallBolusUnits)
         try container.encodeIfPresent(missedBolusIgnoreUnderGrams, forKey: .missedBolusIgnoreUnderGrams)
@@ -204,17 +229,17 @@ struct Alarm: Identifiable, Codable, Equatable {
     /// “Ignore Under BG” (if current BG is below this, skip the alert)
     var missedBolusIgnoreUnderBG: Double?
 
-    // ─────────────────────────────────────────────────────────────
-    // Bolus‑Count fields ─
-    // ─────────────────────────────────────────────────────────────
+    /// ─────────────────────────────────────────────────────────────
+    /// Bolus‑Count fields ─
+    /// ─────────────────────────────────────────────────────────────
     /// trigger when N or more of those boluses occur...
     var bolusCountThreshold: Int?
     /// ...within this many minutes
     var bolusWindowMinutes: Int?
 
-    // ─────────────────────────────────────────────────────────────
-    // Sensor‑Change fields ─
-    // ─────────────────────────────────────────────────────────────
+    /// ─────────────────────────────────────────────────────────────
+    /// Sensor‑Change fields ─
+    /// ─────────────────────────────────────────────────────────────
     /// CGM sensor lifetime in days (e.g. 10 for Dexcom G6, 15 for G7 15-day)
     var sensorLifetimeDays: Int?
 
@@ -285,7 +310,7 @@ struct Alarm: Identifiable, Codable, Equatable {
 
         switch type {
         case .buildExpire:
-            /// Alert 7 days before the build expires
+            // Alert 7 days before the build expires
             threshold = 7
             soundFile = .wrongAnswer
             snoozeDuration = 1
@@ -375,11 +400,11 @@ struct Alarm: Identifiable, Codable, Equatable {
             aboveBG = 180
             belowBG = 70
         case .dbSize:
-            /// Nightscout's own dbsize plugin warns at 60% and calls 75% urgent
+            // Nightscout's own dbsize plugin warns at 60% and calls 75% urgent
             soundFile = .wrongAnswer
             threshold = 75
             snoozeDuration = 1
-            /// The database fills over weeks, so there is never a reason to wake someone for it
+            // The database fills over weeks, so there is never a reason to wake someone for it
             activeOption = .day
             playSoundOption = .day
             repeatSoundOption = .day

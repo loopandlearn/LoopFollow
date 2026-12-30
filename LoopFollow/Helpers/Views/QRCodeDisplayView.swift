@@ -9,6 +9,7 @@ struct QRCodeDisplayView: View {
     let size: CGSize
     let foregroundColor: UIColor
     let backgroundColor: UIColor
+    let correctionLevel: String
 
     @State private var qrCodeImage: UIImage?
 
@@ -16,12 +17,14 @@ struct QRCodeDisplayView: View {
         qrCodeString: String,
         size: CGSize = CGSize(width: 250, height: 250),
         foregroundColor: UIColor = .black,
-        backgroundColor: UIColor = .white
+        backgroundColor: UIColor = .white,
+        correctionLevel: String = "M"
     ) {
         self.qrCodeString = qrCodeString
         self.size = size
         self.foregroundColor = foregroundColor
         self.backgroundColor = backgroundColor
+        self.correctionLevel = correctionLevel
     }
 
     var body: some View {
@@ -54,7 +57,8 @@ struct QRCodeDisplayView: View {
                 from: qrCodeString,
                 size: size,
                 foregroundColor: foregroundColor,
-                backgroundColor: backgroundColor
+                backgroundColor: backgroundColor,
+                correctionLevel: correctionLevel
             )
 
             DispatchQueue.main.async {

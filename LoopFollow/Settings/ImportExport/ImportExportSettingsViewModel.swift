@@ -81,7 +81,7 @@ class ImportExportSettingsViewModel: ObservableObject {
         do {
             LogManager.shared.log(category: .general, message: "Processing QR code data: \(LogRedactor.fingerprint(jsonString))")
 
-            guard let data = jsonString.data(using: .utf8) else {
+            guard let data = AlarmQRCode.json(from: jsonString) else {
                 qrCodeErrorMessage = "Invalid QR code data"
                 return
             }
@@ -280,8 +280,8 @@ class ImportExportSettingsViewModel: ObservableObject {
 
     func exportSelectedAlarms(_ selectedAlarms: [Alarm]) {
         let settings = AlarmSettingsExport.fromSelectedAlarms(selectedAlarms)
-        if let qrString = settings.encodeToJSON() {
-            qrCodeString = qrString
+        if let code = AlarmQRCode(settings), code.fits {
+            qrCodeString = code.text
             isShowingQRCodeDisplay = true
 
             // Track which alarms were exported

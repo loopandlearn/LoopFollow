@@ -5,47 +5,8 @@ import CoreImage
 import UIKit
 
 enum QRCodeGenerator {
-    /// Generates a QR code image from a string
-    /// - Parameters:
-    ///   - string: The string to encode in the QR code
-    ///   - size: The size of the generated image (default: 200x200)
-    ///   - correctionLevel: The error correction level (default: .M)
-    /// - Returns: A UIImage containing the QR code, or nil if generation fails
-    static func generateQRCode(
-        from string: String,
-        size: CGSize = CGSize(width: 200, height: 200),
-        correctionLevel: String = "M"
-    ) -> UIImage? {
-        // Create a CIFilter for QR code generation
-        guard let filter = CIFilter(name: "CIQRCodeGenerator") else {
-            return nil
-        }
-
-        // Set the input data (the string to encode)
-        let data = string.data(using: .utf8)
-        filter.setValue(data, forKey: "inputMessage")
-
-        // Set the error correction level
-        filter.setValue(correctionLevel, forKey: "inputCorrectionLevel")
-
-        // Get the output image
-        guard let outputImage = filter.outputImage else {
-            return nil
-        }
-
-        // Scale the image to the desired size
-        let scaleX = size.width / outputImage.extent.size.width
-        let scaleY = size.height / outputImage.extent.size.height
-        let scaledImage = outputImage.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
-
-        // Convert CIImage to UIImage
-        let context = CIContext()
-        guard let cgImage = context.createCGImage(scaledImage, from: scaledImage.extent) else {
-            return nil
-        }
-
-        return UIImage(cgImage: cgImage)
-    }
+    /// Modules of background on each side of a code.
+    private static let quietZone: CGFloat = 4
 
     /// Generates a QR code image with custom colors
     /// - Parameters:
@@ -62,33 +23,38 @@ enum QRCodeGenerator {
         backgroundColor: UIColor = .white,
         correctionLevel: String = "M"
     ) -> UIImage? {
-        // First generate the basic QR code
-        guard let qrCodeImage = generateQRCode(from: string, size: size, correctionLevel: correctionLevel) else {
+        guard let filter = CIFilter(name: "CIQRCodeGenerator") else {
+            return nil
+        }
+        filter.setValue(string.data(using: .utf8), forKey: "inputMessage")
+        filter.setValue(correctionLevel, forKey: "inputCorrectionLevel")
+
+        guard let outputImage = filter.outputImage else {
+            return nil
+        }
+        let colored = outputImage.applyingFilter("CIFalseColor", parameters: [
+            "inputColor0": CIColor(color: foregroundColor),
+            "inputColor1": CIColor(color: backgroundColor),
+        ])
+        guard let code = CIContext().createCGImage(colored, from: colored.extent) else {
             return nil
         }
 
-        // Create a new image context with the desired size
-        UIGraphicsBeginImageContextWithOptions(size, false, 0)
-        defer { UIGraphicsEndImageContext() }
+        // The generator's image is one pixel per module, with one module of background around the code.
+        let modules = CGFloat(code.width)
+        let format = UIGraphicsImageRendererFormat.default()
+        // A module covers a whole number of screen pixels, which keeps its edges sharp.
+        let pixels = min(size.width, size.height) * format.scale
+        let side = modules * max(1, (pixels / (modules - 2 + 2 * quietZone)).rounded(.down)) / format.scale
+        // Centered on a whole pixel
+        let x = ((size.width - side) / 2 * format.scale).rounded(.down) / format.scale
+        let y = ((size.height - side) / 2 * format.scale).rounded(.down) / format.scale
 
-        guard let context = UIGraphicsGetCurrentContext() else {
-            return nil
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            backgroundColor.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            context.cgContext.interpolationQuality = .none
+            UIImage(cgImage: code).draw(in: CGRect(x: x, y: y, width: side, height: side))
         }
-
-        // Fill the background
-        backgroundColor.setFill()
-        context.fill(CGRect(origin: .zero, size: size))
-
-        // Draw the QR code with the foreground color
-        context.setFillColor(foregroundColor.cgColor)
-        context.setBlendMode(.sourceIn)
-
-        // Create a mask from the original QR code
-        if let cgImage = qrCodeImage.cgImage {
-            let maskImage = UIImage(cgImage: cgImage)
-            maskImage.draw(in: CGRect(origin: .zero, size: size))
-        }
-
-        return UIGraphicsGetImageFromCurrentImageContext()
     }
 }

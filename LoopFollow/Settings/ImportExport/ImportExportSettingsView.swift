@@ -78,7 +78,8 @@ struct ImportExportSettingsView: View {
                     if !viewModel.qrCodeString.isEmpty {
                         QRCodeDisplayView(
                             qrCodeString: viewModel.qrCodeString,
-                            size: CGSize(width: 300, height: 300)
+                            size: CGSize(width: 300, height: 300),
+                            correctionLevel: viewModel.exportType == .alarms ? AlarmQRCode.correctionLevel : "M"
                         )
                         .padding()
 
