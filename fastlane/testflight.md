@@ -272,7 +272,7 @@ Build again at least once every 90 days so your TestFlight build does not expire
 
 ### Automatic updates
 
-When the workflow has the environment variable `LOOP_AUTO_UPDATE` set to `1`, `ci_scripts/ci_post_clone.sh` merges the latest branch of the same name (`main` or `dev`) from the repository the GitHub build syncs from (loopandlearn/LoopFollow, or LoopFollow_Second or LoopFollow_Third for those apps) before each build that runs. Your build is then up to date even if your fork isn't.
+When the workflow has the environment variable `AUTO_UPDATE` set to `1`, `ci_scripts/ci_post_clone.sh` merges the latest branch of the same name (`main` or `dev`) from the repository the GitHub build syncs from (loopandlearn/LoopFollow, or LoopFollow_Second or LoopFollow_Third for those apps) before each build that runs. Your build is then up to date even if your fork isn't.
 
 * Your fork is never changed
 * This applies to every build of that workflow that runs, including one you start by hand

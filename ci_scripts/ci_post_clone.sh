@@ -33,12 +33,12 @@ esac
 cd "$CI_PRIMARY_REPOSITORY_PATH"
 
 # --- Automatic updates -----------------------------------------------------------------------------------------------
-# With the workflow environment variable LOOP_AUTO_UPDATE = 1, every build that runs first brings in what is new in the
+# With the workflow environment variable AUTO_UPDATE = 1, every build that runs first brings in what is new in the
 # upstream repository's branch of the same name, so nobody has to sync their fork. The upstream is the UPSTREAM_REPO the
 # GitHub build syncs from (loopandlearn/LoopFollow, or LoopFollow_Second or _Third in those copies). This changes only
 # the copy being built, never the fork. If the update can't be added, the build stops rather than build the fork's
 # older code.
-if [ "$LOOP_AUTO_UPDATE" = 1 ] && [ -z "$LOOP_UPDATED" ]; then
+if [ "$AUTO_UPDATE" = 1 ] && [ -z "$AUTO_UPDATED" ]; then
     upstream=$(sed -n 's/^ *UPSTREAM_REPO: *\([^ #]*\).*/\1/p' .github/workflows/build_LoopFollow.yml | head -n 1)
     if [ -z "$upstream" ]; then
         echo "error: Automatic updates are on, but UPSTREAM_REPO is missing from .github/workflows/build_LoopFollow.yml."
@@ -57,7 +57,7 @@ if [ "$LOOP_AUTO_UPDATE" = 1 ] && [ -z "$LOOP_UPDATED" ]; then
     fi
     echo "Xcode Cloud: building with the latest $upstream $CI_BRANCH: $(git rev-parse --short FETCH_HEAD)"
     # The update may have changed this script, so continue with the new one.
-    export LOOP_UPDATED=1
+    export AUTO_UPDATED=1
     exec sh ci_scripts/ci_post_clone.sh
 fi
 
