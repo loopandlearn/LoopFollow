@@ -224,6 +224,46 @@ struct AlarmSettingsExport: Codable {
     }
 }
 
+// MARK: - Alarm QR Code
+
+/// The text of an alarm QR code: compact JSON, which every version with an import
+/// reads, or the same JSON compressed when it is too long for a QR code.
+struct AlarmQRCode {
+    /// At correction level L, 2500 characters make a code of 165 modules a side.
+    static let maxLength = 2500
+    static let correctionLevel = "L"
+    private static let compressedPrefix = "LFZ1:"
+
+    let text: String
+
+    var isCompressed: Bool {
+        text.hasPrefix(Self.compressedPrefix)
+    }
+
+    var fits: Bool {
+        text.utf8.count <= Self.maxLength
+    }
+
+    init?(_ export: AlarmSettingsExport) {
+        let encoder = JSONEncoder()
+        encoder.userInfo[.compactAlarms] = true
+        guard let json = try? encoder.encode(export) else { return nil }
+        if json.count <= Self.maxLength {
+            text = String(decoding: json, as: UTF8.self)
+        } else {
+            guard let compressed = try? (json as NSData).compressed(using: .zlib) else { return nil }
+            text = Self.compressedPrefix + compressed.base64EncodedString()
+        }
+    }
+
+    /// The JSON of a scanned code. Text without the prefix is returned as it is.
+    static func json(from scanned: String) -> Data? {
+        guard scanned.hasPrefix(compressedPrefix) else { return scanned.data(using: .utf8) }
+        guard let compressed = Data(base64Encoded: String(scanned.dropFirst(compressedPrefix.count))) else { return nil }
+        return try? (compressed as NSData).decompressed(using: .zlib) as Data
+    }
+}
+
 // MARK: - Remote Settings Export
 
 struct RemoteSettingsExport: Codable {

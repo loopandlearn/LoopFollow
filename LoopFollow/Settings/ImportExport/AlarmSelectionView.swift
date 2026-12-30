@@ -6,40 +6,25 @@ import SwiftUI
 struct AlarmSelectionView: View {
     @ObservedObject private var allAlarms = Storage.shared.alarms
     @State private var selectedAlarmIds: Set<UUID> = []
-    @State private var showingCharacterLimitAlert = false
 
     let exportedAlarmIds: Set<UUID>
     let onConfirm: ([Alarm]) -> Void
     let onCancel: () -> Void
 
-    // QR Code character limits (calibrated for alarm exports)
-    private let maxQRCharacters = 2000
-    private let maxRecommendedAlarms = 5
-
-    // Computed property for actual character count (used internally)
-    private var actualCharacterCount: Int {
-        let selectedAlarms = allAlarms.value.filter { selectedAlarmIds.contains($0.id) }
-        let testExport = AlarmSettingsExport(
-            version: AppVersionManager().version(),
-            alarms: selectedAlarms,
-            alarmConfiguration: Storage.shared.alarmConfiguration.value
-        )
-
-        if let jsonString = testExport.encodeToJSON() {
-            return jsonString.count
-        }
-        return 0
+    private var selectedAlarms: [Alarm] {
+        allAlarms.value.filter { selectedAlarmIds.contains($0.id) }
     }
 
-    private var exceedsCharacterLimit: Bool {
-        return actualCharacterCount > maxQRCharacters
+    private var allSelected: Bool {
+        selectedAlarms.count == allAlarms.value.count
     }
 
     var body: some View {
+        let code = selectedAlarms.isEmpty ? nil : AlarmQRCode(.fromSelectedAlarms(selectedAlarms))
+
         NavigationView {
             VStack {
-                // Character count indicator
-                characterCountView
+                selectionSummary(code)
 
                 List {
                     ForEach(allAlarms.value) { alarm in
@@ -47,7 +32,6 @@ struct AlarmSelectionView: View {
                             alarm: alarm,
                             isSelected: selectedAlarmIds.contains(alarm.id),
                             isExported: exportedAlarmIds.contains(alarm.id),
-                            isDisabled: !canSelectAlarm(alarm),
                             onToggle: { toggleAlarm(alarm) }
                         )
                     }
@@ -60,81 +44,46 @@ struct AlarmSelectionView: View {
                     onCancel()
                 },
                 trailing: Button("Export") {
-                    let selectedAlarms = allAlarms.value.filter { selectedAlarmIds.contains($0.id) }
                     onConfirm(selectedAlarms)
                 }
-                .disabled(selectedAlarmIds.isEmpty)
+                .disabled(code?.fits != true)
             )
-        }
-        .alert("Character Limit Reached", isPresented: $showingCharacterLimitAlert) {
-            Button("OK") {}
-        } message: {
-            Text("Adding this alarm would exceed the QR code character limit. Please remove some alarms first.")
         }
     }
 
-    private var characterCountView: some View {
-        VStack(spacing: 8) {
+    private func selectionSummary(_ code: AlarmQRCode?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Selected Alarms: \(selectedAlarmIds.count)")
+                Text("Selected Alarms: \(selectedAlarms.count)")
                     .font(.headline)
                 Spacer()
-                Text("Max \(maxRecommendedAlarms) alarms at a time")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                Button(allSelected ? "Deselect All" : "Select All") {
+                    selectedAlarmIds = allSelected ? [] : Set(allAlarms.value.map(\.id))
+                }
+                .disabled(allAlarms.value.isEmpty)
             }
 
-            if selectedAlarmIds.count > 0 {
-                ProgressView(value: Double(selectedAlarmIds.count), total: Double(maxRecommendedAlarms))
-                    .progressViewStyle(LinearProgressViewStyle(tint: progressBarColor))
+            if let code {
+                if !code.fits {
+                    Text("Too many alarms for one QR code. Deselect some and export them in a second code. Importing a code keeps the alarms already on the other phone.")
+                        .font(.caption)
+                        .foregroundColor(.red)
+                } else if code.isCompressed {
+                    Text("The phone that scans this code needs this version of LoopFollow or later. For an older version, select fewer alarms.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
             }
         }
         .padding()
         .background(Color(.systemGray6))
     }
 
-    private var progressBarColor: Color {
-        if exceedsCharacterLimit {
-            return .red
-        } else if selectedAlarmIds.count >= maxRecommendedAlarms {
-            return .blue
-        } else {
-            return .green
-        }
-    }
-
-    private func canSelectAlarm(_ alarm: Alarm) -> Bool {
-        let testSelection = selectedAlarmIds.union([alarm.id])
-        let testAlarms = allAlarms.value.filter { testSelection.contains($0.id) }
-
-        // Block if we're at or over the recommended alarm limit
-        if testAlarms.count > maxRecommendedAlarms {
-            return false
-        }
-
-        // Test actual character count to prevent exceeding QR code limit
-        let testExport = AlarmSettingsExport(
-            version: AppVersionManager().version(),
-            alarms: testAlarms,
-            alarmConfiguration: Storage.shared.alarmConfiguration.value
-        )
-
-        if let jsonString = testExport.encodeToJSON() {
-            return jsonString.count <= maxQRCharacters
-        }
-
-        return false
-    }
-
     private func toggleAlarm(_ alarm: Alarm) {
         if selectedAlarmIds.contains(alarm.id) {
             selectedAlarmIds.remove(alarm.id)
         } else {
-            if canSelectAlarm(alarm) {
-                selectedAlarmIds.insert(alarm.id)
-            } else {
-                showingCharacterLimitAlert = true
-            }
+            selectedAlarmIds.insert(alarm.id)
         }
     }
 }
@@ -143,7 +92,6 @@ struct AlarmSelectionRow: View {
     let alarm: Alarm
     let isSelected: Bool
     let isExported: Bool
-    let isDisabled: Bool
     let onToggle: () -> Void
 
     var body: some View {
@@ -153,7 +101,6 @@ struct AlarmSelectionRow: View {
                     HStack {
                         Text(alarm.name)
                             .font(.headline)
-                            .foregroundColor(isDisabled ? .secondary : .primary)
 
                         if isExported {
                             Image(systemName: "checkmark.circle.fill")
@@ -182,13 +129,12 @@ struct AlarmSelectionRow: View {
                 Spacer()
 
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundColor(isSelected ? .blue : (isDisabled ? .secondary : .primary))
+                    .foregroundColor(isSelected ? .blue : .primary)
                     .font(.title2)
             }
             .padding(.vertical, 4)
         }
         .buttonStyle(.plain)
-        .disabled(isDisabled && !isSelected)
     }
 
     private var alarmTypeDescription: String {

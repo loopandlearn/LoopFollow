@@ -33,10 +33,9 @@ enum QRCodeGenerator {
             return nil
         }
 
-        // Scale the image to the desired size
-        let scaleX = size.width / outputImage.extent.size.width
-        let scaleY = size.height / outputImage.extent.size.height
-        let scaledImage = outputImage.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
+        // Whole pixels per module, at least three pixels per point, keep dense codes sharp
+        let scale = max(1, (size.width * 3 / outputImage.extent.width).rounded(.up))
+        let scaledImage = outputImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
 
         // Convert CIImage to UIImage
         let context = CIContext()
@@ -44,7 +43,7 @@ enum QRCodeGenerator {
             return nil
         }
 
-        return UIImage(cgImage: cgImage)
+        return UIImage(cgImage: cgImage, scale: CGFloat(cgImage.width) / size.width, orientation: .up)
     }
 
     /// Generates a QR code image with custom colors
