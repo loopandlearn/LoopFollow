@@ -20,8 +20,6 @@ struct BolusView: View {
     @State private var alertMessage: String? = nil
     @State private var isLoading = false
     @State private var statusMessage: String? = nil
-    /// The treatments marker from when this screen opened.
-    @State private var origin = RemoteCommandOrigin.phoneScreenAppeared()
 
     private let pushNotificationManager = PushNotificationManager()
 
@@ -143,7 +141,7 @@ struct BolusView: View {
                 .navigationTitle("Bolus")
                 .navigationBarTitleDisplayMode(.inline)
             }
-            .remoteCommandOrigin($origin)
+            .remoteCommandScreen(clear: clearEntered)
             .onAppear {
                 quickPickBoluses.refresh(
                     stepIncrement: stepU,
@@ -313,9 +311,18 @@ struct BolusView: View {
 
     // MARK: - Send
 
+    /// Empties the amount and closes its confirmation; returns whether an amount was entered.
+    private func clearEntered() -> Bool {
+        guard bolusAmount.doubleValue(for: .internationalUnit()) > 0 else { return false }
+        bolusAmount = HKQuantity(unit: .internationalUnit(), doubleValue: 0.0)
+        if alertType == .confirmBolus || alertType == .oldCalculationWarning { showAlert = false }
+        return true
+    }
+
     private func sendBolus() {
+        guard bolusAmount.doubleValue(for: .internationalUnit()) > 0 else { return }
         isLoading = true
-        pushNotificationManager.sendBolusPushNotification(bolusAmount: bolusAmount, origin: origin) { success, errorMessage in
+        pushNotificationManager.sendBolusPushNotification(bolusAmount: bolusAmount, origin: .phone) { success, errorMessage in
             DispatchQueue.main.async {
                 isLoading = false
                 if success {
