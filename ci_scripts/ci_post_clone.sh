@@ -33,12 +33,12 @@ esac
 cd "$CI_PRIMARY_REPOSITORY_PATH"
 
 # --- Automatic updates -----------------------------------------------------------------------------------------------
-# With the workflow environment variable AUTO_UPDATE = 1, every build that runs first brings in what is new in the
+# With the workflow environment variable AUTO_UPDATE = true, every build that runs first brings in what is new in the
 # upstream repository's branch of the same name, so nobody has to sync their fork. The upstream is the UPSTREAM_REPO the
 # GitHub build syncs from (loopandlearn/LoopFollow, or LoopFollow_Second or _Third in those copies). This changes only
 # the copy being built, never the fork. If the update can't be added, the build stops rather than build the fork's
 # older code.
-if [ "$AUTO_UPDATE" = 1 ] && [ -z "$AUTO_UPDATED" ]; then
+if { [ "$AUTO_UPDATE" = true ] || [ "$AUTO_UPDATE" = 1 ]; } && [ -z "$AUTO_UPDATED" ]; then
     upstream=$(sed -n 's/^ *UPSTREAM_REPO: *\([^ #]*\).*/\1/p' .github/workflows/build_LoopFollow.yml | head -n 1)
     if [ -z "$upstream" ]; then
         echo "error: Automatic updates are on, but UPSTREAM_REPO is missing from .github/workflows/build_LoopFollow.yml."
