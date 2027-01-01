@@ -38,7 +38,8 @@ cd "$CI_PRIMARY_REPOSITORY_PATH"
 # GitHub build syncs from (loopandlearn/LoopFollow, or LoopFollow_Second or _Third in those copies). This changes only
 # the copy being built, never the fork. If the update can't be added, the build stops rather than build the fork's
 # older code.
-if { [ "$AUTO_UPDATE" = true ] || [ "$AUTO_UPDATE" = 1 ]; } && [ -z "$AUTO_UPDATED" ]; then
+auto_update=$(echo "$AUTO_UPDATE" | tr "[:upper:]" "[:lower:]")
+if { [ "$auto_update" = true ] || [ "$auto_update" = 1 ]; } && [ -z "$AUTO_UPDATED" ]; then
     upstream=$(sed -n 's/^ *UPSTREAM_REPO: *\([^ #]*\).*/\1/p' .github/workflows/build_LoopFollow.yml | head -n 1)
     if [ -z "$upstream" ]; then
         echo "error: Automatic updates are on, but UPSTREAM_REPO is missing from .github/workflows/build_LoopFollow.yml."
