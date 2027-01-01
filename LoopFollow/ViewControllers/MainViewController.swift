@@ -849,7 +849,6 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
 
     @objc func appCameToForeground() {
         LogManager.shared.log(category: .general, message: "App came to foreground")
-        SeenTreatments.shared.appWillEnterForeground()
 
         // BFU recovery (StorageReadiness.recover) is driven by AppDelegate before this
         // controller exists (the readiness gate), so handleBFUReloadCompleted() above

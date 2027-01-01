@@ -10,27 +10,15 @@ struct SeenTreatmentsTests {
     private final class Fixture {
         var known: String?
         var active = true
-        var canDownload = true
-        var requests = 0
 
         lazy var seen = SeenTreatments(
             known: { [unowned self] in known },
-            isAppActive: { [unowned self] in active },
-            canDownload: { [unowned self] in canDownload },
-            requestDownload: { [unowned self] in requests += 1 }
+            isAppActive: { [unowned self] in active }
         )
 
         func download(_ marker: String?) {
-            let period = seen.downloadStarted()
             known = marker
-            seen.downloadFinished(period: period)
-        }
-
-        func toBackgroundAndBack() {
-            active = false
-            seen.appWillEnterForeground()
-            active = true
-            seen.appDidBecomeActive()
+            seen.treatmentsDownloaded()
         }
     }
 
@@ -48,26 +36,38 @@ struct SeenTreatmentsTests {
     func hiddenHome() {
         let f = Fixture()
         f.download("a")
-        #expect(f.seen.throughID == nil)
         f.active = false
         f.seen.homeAppeared()
-        #expect(f.seen.throughID == nil)
+        f.download("b")
+        #expect(f.seen.throughID == "a")
         f.active = true
         f.seen.appDidBecomeActive()
-        #expect(f.seen.throughID == "a")
+        #expect(f.seen.throughID == "b")
         f.seen.homeDisappeared()
+        f.download("c")
+        #expect(f.seen.throughID == "b")
+    }
+
+    @Test("a command screen opened before the first download takes its marker, and only that one")
+    func firstDownload() {
+        let f = Fixture()
+        f.seen.commandScreenAppeared()
+        #expect(f.seen.throughID == nil)
+        f.download("a")
+        #expect(f.seen.throughID == "a")
         f.download("b")
         #expect(f.seen.throughID == "a")
     }
 
-    @Test("an open command screen keeps its marker when downloads arrive")
+    @Test("an open command screen keeps its marker when downloads arrive and the app becomes active")
     func standsStillOnCommandScreen() {
         let f = Fixture()
         f.download("a")
         f.seen.commandScreenAppeared()
-        #expect(f.seen.update == .idle)
-        #expect(f.requests == 0)
+        #expect(f.seen.throughID == "a")
         f.download("b")
+        #expect(f.seen.throughID == "a")
+        f.seen.appDidBecomeActive()
         #expect(f.seen.throughID == "a")
     }
 
@@ -76,7 +76,6 @@ struct SeenTreatmentsTests {
         let f = Fixture()
         f.download("a")
         f.seen.commandScreenAppeared()
-        f.seen.commandScreenDisappeared()
         f.seen.homeAppeared()
         f.download("b")
         #expect(f.seen.throughID == "b")
@@ -85,106 +84,13 @@ struct SeenTreatmentsTests {
         #expect(f.seen.throughID == "b")
     }
 
-    @Test("after the background a command screen waits for a new download")
-    func waitsAfterBackground() {
-        let f = Fixture()
-        f.download("a")
-        f.toBackgroundAndBack()
-        f.seen.commandScreenAppeared()
-        #expect(f.seen.update == .loading)
-        #expect(f.requests == 1)
-        #expect(f.seen.throughID == nil)
-        f.download("b")
-        #expect(f.seen.update == .idle)
-        #expect(f.seen.throughID == "b")
-    }
-
-    @Test("a command screen on screen when the app returns waits for a new download")
-    func waitsWhenOpenDuringBackground() {
-        let f = Fixture()
-        f.download("a")
-        f.seen.commandScreenAppeared()
-        f.toBackgroundAndBack()
-        #expect(f.seen.update == .loading)
-        #expect(f.seen.throughID == "a")
-        f.download("b")
-        #expect(f.seen.throughID == "b")
-    }
-
-    @Test("becoming active without having been in the background leaves the marker")
-    func faceIDKeepsMarker() {
-        let f = Fixture()
-        f.download("a")
-        f.seen.commandScreenAppeared()
-        f.download("b")
-        f.active = false
-        f.active = true
-        f.seen.appDidBecomeActive()
-        #expect(f.seen.update == .idle)
-        #expect(f.seen.throughID == "a")
-    }
-
-    @Test("a download that started before the app returned does not end the wait")
-    func oldDownload() {
-        let f = Fixture()
-        let old = f.seen.downloadStarted()
-        f.toBackgroundAndBack()
-        f.seen.commandScreenAppeared()
-        f.known = "old"
-        f.seen.downloadFinished(period: old)
-        #expect(f.seen.update == .loading)
-        #expect(f.seen.throughID == nil)
-    }
-
-    @Test("a running download is waited for, not requested again")
-    func runningDownload() {
-        let f = Fixture()
-        let period = f.seen.downloadStarted()
-        f.seen.commandScreenAppeared()
-        #expect(f.requests == 0)
-        #expect(f.seen.update == .loading)
-        f.known = "a"
-        f.seen.downloadFinished(period: period)
-        #expect(f.seen.throughID == "a")
-    }
-
-    @Test("a failed download keeps the marker, and a later one completes the opening")
-    func failedDownload() {
-        let f = Fixture()
-        f.download("a")
-        f.seen.commandScreenAppeared()
-        f.toBackgroundAndBack()
-        f.seen.downloadFailed(period: f.seen.downloadStarted())
-        #expect(f.seen.update == .failed)
-        #expect(f.seen.throughID == "a")
-        f.seen.commandScreenAppeared()
-        #expect(f.seen.update == .loading)
-        #expect(f.requests == 2)
-        f.download("b")
-        #expect(f.seen.update == .idle)
-        #expect(f.seen.throughID == "b")
-    }
-
-    @Test("without a treatment download the screen opens at once")
-    func noDownload() {
-        let f = Fixture()
-        f.canDownload = false
-        f.seen.commandScreenAppeared()
-        #expect(f.seen.update == .idle)
-        #expect(f.requests == 0)
-        #expect(f.seen.throughID == nil)
-    }
-
-    @Test("a new site drops the marker and needs its own download")
+    @Test("a new site drops the marker")
     func newSite() {
         let f = Fixture()
         f.seen.homeAppeared()
         f.download("a")
-        f.seen.homeDisappeared()
         f.known = nil
         f.seen.sourceChanged()
         #expect(f.seen.throughID == nil)
-        f.seen.commandScreenAppeared()
-        #expect(f.seen.update == .loading)
     }
 }

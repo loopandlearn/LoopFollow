@@ -97,26 +97,19 @@ extension MainViewController {
             "count": "\(estimatedCount)",
         ]
         let site = TreatmentsSite.current
-        let period = SeenTreatments.shared.downloadStarted()
         NightscoutUtils.executeDynamicRequest(eventType: .treatments, parameters: parameters, hubPart: .treatments) { (result: Result<Any, Error>) in
             switch result {
             case let .success(data):
                 if let entries = data as? [[String: AnyObject]] {
                     DispatchQueue.main.async {
                         self.updateTreatments(entries: entries, site: site)
-                        if site == .current {
-                            SeenTreatments.shared.downloadFinished(period: period)
-                        } else {
-                            SeenTreatments.shared.downloadFailed(period: period)
-                        }
+                        SeenTreatments.shared.treatmentsDownloaded()
                     }
                 } else {
                     LogManager.shared.log(category: .nightscout, message: "WebLoadNSTreatments, Unexpected data structure")
-                    DispatchQueue.main.async { SeenTreatments.shared.downloadFailed(period: period) }
                 }
             case let .failure(error):
                 LogManager.shared.log(category: .nightscout, message: "WebLoadNSTreatments, error \(error.localizedDescription)")
-                DispatchQueue.main.async { SeenTreatments.shared.downloadFailed(period: period) }
             }
         }
     }

@@ -29,14 +29,15 @@ extension View {
 private struct RemoteCommandScreen: ViewModifier {
     let clear: () -> Bool
 
-    @ObservedObject private var seen = SeenTreatments.shared
+    private let seen = SeenTreatments.shared
     @State private var enteredWith: String?
     @State private var showsCleared = false
 
     func body(content: Content) -> some View {
         content
-            .disabled(seen.update == .loading)
-            .safeAreaInset(edge: .top, spacing: 0) { banner }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if showsCleared { clearedMessage }
+            }
             .onAppear {
                 seen.commandScreenAppeared()
                 markerMayHaveMoved(to: seen.throughID)
@@ -44,35 +45,12 @@ private struct RemoteCommandScreen: ViewModifier {
             .onDisappear {
                 endEditing()
                 showsCleared = false
-                seen.commandScreenDisappeared()
             }
             .onReceive(seen.$throughID.dropFirst()) { markerMayHaveMoved(to: $0) }
-            .onReceive(seen.$update) { if $0 == .loading { endEditing() } }
     }
 
-    @ViewBuilder
-    private var banner: some View {
-        switch seen.update {
-        case .loading:
-            row {
-                ProgressView()
-                Text("Getting the latest treatments…")
-            }
-        case .failed:
-            row {
-                Text("Could not get the latest treatments. The command may be refused if there are treatments you have not seen.")
-                Spacer()
-                Button("Try Again") { seen.commandScreenAppeared() }
-            }
-        case .idle:
-            if showsCleared {
-                row { Text("There may be new treatments, so what you had entered was cleared. Check Home before you enter it again.") }
-            }
-        }
-    }
-
-    private func row(@ViewBuilder _ content: () -> some View) -> some View {
-        HStack(spacing: 12) { content() }
+    private var clearedMessage: some View {
+        Text("There may be new treatments, so what you had entered was cleared. Check Home before you enter it again.")
             .font(.callout)
             .frame(maxWidth: .infinity)
             .padding(.horizontal)
