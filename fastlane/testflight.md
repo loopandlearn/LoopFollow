@@ -278,6 +278,8 @@ When the workflow has the environment variable `AUTO_UPDATE` set to `true`, `ci_
 * This applies to every build of that workflow that runs, including one you start by hand
 * If your own changes conflict with the update, the build fails and the log says why. The LoopFollow you have installed is not affected
 * Without the variable, Xcode Cloud builds your fork as it is
+* Your fork needs this script first: sync it once on GitHub. Until then the setting does nothing
+* The setting doesn't start builds. They still start from the workflow's start conditions: the schedule, or a build you start by hand
 
 ### Build numbers: set Xcode Cloud's next build number first
 
