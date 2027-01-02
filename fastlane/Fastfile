@@ -67,7 +67,7 @@ def watch_setup_error!
   UI.user_error!(
     "The Apple Watch app identifiers are not set up yet. Run the Add Identifiers action, " \
     "add the #{APP_NAME} App Group to the #{APP_NAME} Watch App and #{APP_NAME} Watch Complications identifiers, " \
-    "then build again. Instructions: #{WATCH_SETUP_DOCS}"
+    "run the Create Certificates action, then build again. Instructions: #{WATCH_SETUP_DOCS}"
   )
 end
 
@@ -121,6 +121,11 @@ end
 platform :ios do
   desc "Build Loop Follow"
   lane :build_LoopFollow do
+    # Record how far the build got, so the workflow can tell a certificate
+    # or profile problem (stage "match") from other failures.
+    stage_file = File.expand_path('build_stage.txt')
+    File.write(stage_file, 'setup')
+
     setup_ci if ENV['CI']
     
     update_project_team(
@@ -165,9 +170,11 @@ platform :ios do
       build_number: current_build_number
     )      
     
+    File.write(stage_file, 'identifiers')
     ensure_notification_service_identifier_exists
     ensure_watch_identifiers_exist
 
+    File.write(stage_file, 'match')
     begin
       match(
         type: "appstore",
@@ -184,6 +191,7 @@ platform :ios do
       explain_signing_failure(e)
       raise
     end
+    File.write(stage_file, 'compile')
 
     mapping = Actions.lane_context[
       SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING
