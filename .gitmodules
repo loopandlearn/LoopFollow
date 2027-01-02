@@ -1,0 +1,3 @@
+[submodule "AIDReportKit"]
+	path = AIDReportKit
+	url = https://github.com/codebymini/AIDReportKit.git
