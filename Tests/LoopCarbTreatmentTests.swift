@@ -5,6 +5,35 @@ import Foundation
 @testable import LoopFollow
 import Testing
 
+struct LoopCarbsWithBolusTests {
+    @Test("offered only for a Loop that lists the command")
+    func availability() {
+        #expect(LoopCarbsWithBolus.isAvailable(remoteType: .loopAPNS, device: "Loop", loopRemoteCommands: ["carbs-delete", "carbs-bolus-entry"]))
+        #expect(!LoopCarbsWithBolus.isAvailable(remoteType: .loopAPNS, device: "Loop", loopRemoteCommands: ["carbs-delete", "carbs-edit"]))
+        #expect(!LoopCarbsWithBolus.isAvailable(remoteType: .loopAPNS, device: "Trio", loopRemoteCommands: ["carbs-bolus-entry"]))
+        #expect(!LoopCarbsWithBolus.isAvailable(remoteType: .trc, device: "Loop", loopRemoteCommands: ["carbs-bolus-entry"]))
+    }
+
+    @Test("sends what the user confirmed, or nothing")
+    func confirmedCommand() {
+        #expect(LoopCarbsWithBolus.command(confirmedWithBolus: true, availableNow: true) == .carbsWithBolus)
+        #expect(LoopCarbsWithBolus.command(confirmedWithBolus: true, availableNow: false) == nil)
+        #expect(LoopCarbsWithBolus.command(confirmedWithBolus: false, availableNow: true) == .carbs)
+        #expect(LoopCarbsWithBolus.command(confirmedWithBolus: false, availableNow: false) == .carbs)
+    }
+
+    @Test("holds the recommendation until Nightscout shows the bolus or the hold ends")
+    func recommendationHold() {
+        let sent: TimeInterval = 1000
+        #expect(!LoopCarbsWithBolus.holdsRecommendation(sentAt: nil, latestNightscoutBolusAt: nil, now: sent))
+        #expect(LoopCarbsWithBolus.holdsRecommendation(sentAt: sent, latestNightscoutBolusAt: nil, now: sent + 3))
+        #expect(LoopCarbsWithBolus.holdsRecommendation(sentAt: sent, latestNightscoutBolusAt: sent - 60, now: sent + 3))
+        #expect(!LoopCarbsWithBolus.holdsRecommendation(sentAt: sent, latestNightscoutBolusAt: sent + 5, now: sent + 30))
+        #expect(LoopCarbsWithBolus.holdsRecommendation(sentAt: sent, latestNightscoutBolusAt: nil, now: sent + LoopCarbsWithBolus.recommendationHold - 1))
+        #expect(!LoopCarbsWithBolus.holdsRecommendation(sentAt: sent, latestNightscoutBolusAt: nil, now: sent + LoopCarbsWithBolus.recommendationHold))
+    }
+}
+
 struct LoopCarbTreatmentTests {
     private typealias Entry = [String: AnyObject]
 

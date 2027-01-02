@@ -284,6 +284,8 @@ class Storage {
 
     var remoteBolusHistory = StorageValue<[RemoteBolusHistoryEntry]>(key: "remoteBolusHistory", defaultValue: [])
     var remoteMealHistory = StorageValue<[RemoteMealHistoryEntry]>(key: "remoteMealHistory", defaultValue: [])
+    /// When carbs with the recommended bolus were last sent to Loop; the bolus Loop started is not known here.
+    var loopCarbsWithBolusSentAt = StorageValue<TimeInterval?>(key: "loopCarbsWithBolusSentAt", defaultValue: nil)
     // Statistics display preferences
     var showGMI = StorageValue<Bool>(key: "showGMI", defaultValue: true)
     var showStdDev = StorageValue<Bool>(key: "showStdDev", defaultValue: true)

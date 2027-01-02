@@ -11,10 +11,17 @@ struct LoopAPNSCarbsView: View {
     @ObservedObject private var quickPickMeals = QuickPickMealsManager.shared
     @ObservedObject private var lollipopAbsorptionMinutes = Storage.shared.loopLollipopAbsorptionMinutes
     @ObservedObject private var maxFutureCarbHours = Storage.shared.loopMaxFutureCarbHours
+    @ObservedObject private var remoteType = Storage.shared.remoteType
+    @ObservedObject private var device = Storage.shared.device
+    @ObservedObject private var loopRemoteCommands = Storage.shared.loopRemoteCommands
     @State private var carbsAmount = HKQuantity(unit: .gram(), doubleValue: 0.0)
     @State private var absorptionHours = 3
     @State private var absorptionMinutes = 0
     @State private var foodType = ""
+    /// Off each time the screen opens.
+    @State private var bolusRecommended = false
+    /// What the confirmation shows and the send uses, decided when Send is tapped.
+    @State private var confirmsCarbsWithBolus = false
     @State private var consumedDate = Date()
     @State private var showDatePickerSheet = false
     @State private var showAbsorptionPickerSheet = false
@@ -39,6 +46,23 @@ struct LoopAPNSCarbsView: View {
 
     private var maxFutureHours: Int {
         maxFutureCarbHours.value
+    }
+
+    private var carbsWithBolusAvailable: Bool {
+        LoopCarbsWithBolus.isAvailable(remoteType: remoteType.value, device: device.value, loopRemoteCommands: loopRemoteCommands.value)
+    }
+
+    private var sendsRecommendedBolus: Bool {
+        bolusRecommended && carbsWithBolusAvailable
+    }
+
+    /// The most Loop may bolus for the carbs: the Max Bolus set in LoopFollow.
+    private var maxBolusUnits: Double {
+        Storage.shared.maxBolus.value.doubleValue(for: .internationalUnit())
+    }
+
+    private var maxBolusText: String {
+        String(format: "%.2f U", maxBolusUnits)
     }
 
     private var otpTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -267,6 +291,12 @@ struct LoopAPNSCarbsView: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    if carbsWithBolusAvailable {
+                        Section(footer: Text("Loop adds the carbs and starts its recommended bolus, never more than these carbs need or your Max Bolus of \(maxBolusText). Earlier carbs and high glucose are not included. Loop's reply says how much it started.")) {
+                            Toggle("Bolus Loop's Recommendation", isOn: $bolusRecommended)
+                        }
+                    }
+
                     // TOTP Blocking Warning Section
                     if isTOTPBlocked && showTOTPWarning {
                         Section {
@@ -321,7 +351,7 @@ struct LoopAPNSCarbsView: View {
                             }
                             .frame(maxWidth: .infinity)
                         } else {
-                            Text("Send Carbs")
+                            Text(sendsRecommendedBolus ? "Send Carbs and Bolus" : "Send Carbs")
                                 .frame(maxWidth: .infinity)
                         }
                     }
@@ -462,6 +492,12 @@ struct LoopAPNSCarbsView: View {
 
                 otpTimeRemaining = newOtpTimeRemaining
             }
+            .onChange(of: carbsWithBolusAvailable) { available in
+                // The switch is hidden while Loop does not offer the bolus, so it must not stay on unseen.
+                if !available {
+                    bolusRecommended = false
+                }
+            }
             .alert(isPresented: $showAlert) {
                 switch alertType {
                 case .success:
@@ -482,11 +518,22 @@ struct LoopAPNSCarbsView: View {
                     let timeFormatter = DateFormatter()
                     timeFormatter.timeStyle = .short
                     timeFormatter.dateStyle = .short
+                    let carbsText = "Send \(Int(carbsAmount.doubleValue(for: .gram())))g of carbs with \(absorptionConfirmationText)h absorption time at \(timeFormatter.string(from: consumedDate))?"
+                    if confirmsCarbsWithBolus {
+                        return Alert(
+                            title: Text("Confirm Carbs and Bolus"),
+                            message: Text("\(carbsText)\n\nLoop will also start its recommended bolus, never more than these carbs need or \(maxBolusText)."),
+                            primaryButton: .default(Text("Send")) {
+                                authenticateAndSendCarbsWithBolus()
+                            },
+                            secondaryButton: .cancel()
+                        )
+                    }
                     return Alert(
                         title: Text("Confirm Carbs"),
-                        message: Text("Send \(Int(carbsAmount.doubleValue(for: .gram())))g of carbs with \(absorptionConfirmationText)h absorption time at \(timeFormatter.string(from: consumedDate))?"),
+                        message: Text(carbsText),
                         primaryButton: .default(Text("Send")) {
-                            sendCarbsConfirmed()
+                            sendCarbsConfirmed(withBolus: false)
                         },
                         secondaryButton: .cancel()
                     )
@@ -533,11 +580,20 @@ struct LoopAPNSCarbsView: View {
             return
         }
 
+        confirmsCarbsWithBolus = sendsRecommendedBolus
         alertType = .confirmation
         showAlert = true
     }
 
-    private func sendCarbsConfirmed() {
+    /// Sends what the user confirmed. `withBolus` is the choice the confirmation showed, not the switch as it is now.
+    private func sendCarbsConfirmed(withBolus confirmedWithBolus: Bool) {
+        guard let command = LoopCarbsWithBolus.command(confirmedWithBolus: confirmedWithBolus, availableNow: carbsWithBolusAvailable) else {
+            alertMessage = LoopCarbsWithBolus.noLongerAvailableMessage
+            alertType = .error
+            showAlert = true
+            return
+        }
+        let withBolus = command == .carbsWithBolus
         isLoading = true
 
         // Extract OTP from QR code URL
@@ -572,7 +628,7 @@ struct LoopAPNSCarbsView: View {
         )
 
         let apnsService = LoopAPNSService()
-        apnsService.sendCarbsViaAPNS(payload: payload, origin: origin) { success, errorMessage in
+        let completion: (Bool, String?) -> Void = { success, errorMessage in
             DispatchQueue.main.async {
                 self.isLoading = false
                 if success {
@@ -580,13 +636,16 @@ struct LoopAPNSCarbsView: View {
                     if sentCarbs > 0 {
                         QuickPickMealsManager.shared.recordMeal(carbs: sentCarbs)
                     }
+                    if withBolus {
+                        Storage.shared.loopCarbsWithBolusSentAt.value = Date().timeIntervalSince1970
+                    }
                     // Mark TOTP code as used
                     TOTPService.shared.markTOTPAsUsed(qrCodeURL: Storage.shared.loopAPNSQrCodeURL.value)
                     self.alertMessage = RemoteCommandMessage.sent
                     self.alertType = .success
                     LogManager.shared.log(
                         category: .apns,
-                        message: "Carbs sent - Amount: \(carbsAmount.doubleValue(for: .gram()))g, Absorption: \(absorptionConfirmationText)h, Time: \(adjustedConsumedDate)"
+                        message: "Carbs sent - Amount: \(carbsAmount.doubleValue(for: .gram()))g, Absorption: \(absorptionConfirmationText)h, Time: \(adjustedConsumedDate)\(withBolus ? ", with the recommended bolus" : "")"
                     )
                 } else {
                     self.alertMessage = errorMessage ?? "Failed to send carbs. Check your Loop APNS configuration."
@@ -597,6 +656,43 @@ struct LoopAPNSCarbsView: View {
                     )
                 }
                 self.showAlert = true
+            }
+        }
+
+        if withBolus {
+            apnsService.sendCarbsWithRecommendedBolus(
+                carbsAmount: carbsAmount.doubleValue(for: .gram()),
+                absorptionTimeHours: selectedAbsorptionTime,
+                foodType: foodType.isEmpty ? nil : foodType,
+                consumedDate: adjustedConsumedDate,
+                maxBolus: maxBolusUnits,
+                otp: otpCode,
+                origin: origin,
+                completion: completion
+            )
+        } else {
+            apnsService.sendCarbsViaAPNS(payload: payload, origin: origin, completion: completion)
+        }
+    }
+
+    /// Carbs with Loop's bolus dose insulin, so they need the same confirmation as a bolus.
+    private func authenticateAndSendCarbsWithBolus() {
+        AuthService.authenticate(reason: "Confirm your identity to send carbs with a bolus.") { result in
+            DispatchQueue.main.async {
+                switch result {
+                case .success:
+                    self.sendCarbsConfirmed(withBolus: true)
+                case let .unavailable(message):
+                    self.alertMessage = message
+                    self.alertType = .error
+                    self.showAlert = true
+                case .failed:
+                    self.alertMessage = "Authentication failed"
+                    self.alertType = .error
+                    self.showAlert = true
+                case .canceled:
+                    break
+                }
             }
         }
     }
