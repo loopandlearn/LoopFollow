@@ -27,6 +27,7 @@ enum SoundFile: Hashable, Identifiable {
     var displayName: String {
         switch self {
         case let .builtin(name):
+            if let trio = AlarmToneCatalog.displayName(for: self) { return trio }
             return name
                 .replacingOccurrences(of: "_", with: " ")
                 .replacingOccurrences(of: "  ", with: " ")
