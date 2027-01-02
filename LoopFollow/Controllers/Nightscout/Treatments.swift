@@ -103,6 +103,7 @@ extension MainViewController {
                 if let entries = data as? [[String: AnyObject]] {
                     DispatchQueue.main.async {
                         self.updateTreatments(entries: entries, site: site)
+                        SeenTreatments.shared.treatmentsDownloaded()
                     }
                 } else {
                     LogManager.shared.log(category: .nightscout, message: "WebLoadNSTreatments, Unexpected data structure")

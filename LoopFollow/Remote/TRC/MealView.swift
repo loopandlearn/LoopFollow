@@ -35,8 +35,6 @@ struct MealView: View {
     @State private var selectedTime: Date? = nil
     @State private var isScheduling: Bool = false
     @State private var showFatProteinOrderBanner = false
-    /// The treatments marker from when this screen opened.
-    @State private var origin = RemoteCommandOrigin.phoneScreenAppeared()
 
     enum AlertType {
         case confirmMeal
@@ -189,7 +187,7 @@ struct MealView: View {
                 .navigationTitle("Meal")
                 .navigationBarTitleDisplayMode(.inline)
             }
-            .remoteCommandOrigin($origin)
+            .remoteCommandScreen(clear: clearEntered)
             .onAppear {
                 selectedTime = nil
                 isScheduling = false
@@ -306,7 +304,23 @@ struct MealView: View {
         return isLoading
     }
 
+    /// Empties the meal and closes its confirmation; returns whether anything was entered.
+    private func clearEntered() -> Bool {
+        let entered = [carbs, protein, fat].contains { $0.doubleValue(for: .gram()) > 0 }
+            || bolusAmount.doubleValue(for: .internationalUnit()) > 0
+        guard entered else { return false }
+        carbs = HKQuantity(unit: .gram(), doubleValue: 0.0)
+        protein = HKQuantity(unit: .gram(), doubleValue: 0.0)
+        fat = HKQuantity(unit: .gram(), doubleValue: 0.0)
+        bolusAmount = HKQuantity(unit: .internationalUnit(), doubleValue: 0.0)
+        selectedTime = nil
+        isScheduling = false
+        if alertType == .confirmMeal { showAlert = false }
+        return true
+    }
+
     private func sendMealCommand() {
+        guard [carbs, protein, fat].contains(where: { $0.doubleValue(for: .gram()) > 0 }) else { return }
         isLoading = true
 
         var scheduledDate: Date? = nil
@@ -320,7 +334,7 @@ struct MealView: View {
             fat: fat,
             bolusAmount: bolusAmount,
             scheduledTime: scheduledDate,
-            origin: origin
+            origin: .phone
         ) { success, errorMessage in
             DispatchQueue.main.async {
                 isLoading = false

@@ -22,8 +22,6 @@ struct LoopAPNSBolusView: View {
     @State private var otpTimeRemaining: Int? = nil
     @State private var showOldCalculationWarning = false
     @State private var showTOTPWarning = false
-    /// The treatments marker from when this screen opened.
-    @State private var origin = RemoteCommandOrigin.phoneScreenAppeared()
     private let otpPeriod: TimeInterval = 30
     private var otpTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -204,7 +202,7 @@ struct LoopAPNSBolusView: View {
                 .navigationBarTitleDisplayMode(.inline)
             }
 
-            .remoteCommandOrigin($origin)
+            .remoteCommandScreen(clear: clearEntered)
             .onAppear {
                 // Validate APNS setup
                 let apnsService = LoopAPNSService()
@@ -384,7 +382,17 @@ struct LoopAPNSBolusView: View {
         }
     }
 
+    /// Empties the amount and closes its confirmation; returns whether an amount was entered.
+    private func clearEntered() -> Bool {
+        loadRecommendedBolus()
+        guard insulinAmount.doubleValue(for: .internationalUnit()) > 0 else { return false }
+        insulinAmount = HKQuantity(unit: .internationalUnit(), doubleValue: 0.0)
+        if alertType == .confirmation || alertType == .oldCalculationWarning { showAlert = false }
+        return true
+    }
+
     private func sendInsulinConfirmed() {
+        guard insulinAmount.doubleValue(for: .internationalUnit()) > 0 else { return }
         isLoading = true
 
         // Extract OTP from QR code URL
@@ -403,7 +411,7 @@ struct LoopAPNSBolusView: View {
         )
 
         let apnsService = LoopAPNSService()
-        apnsService.sendBolusViaAPNS(payload: payload, origin: origin) { success, errorMessage in
+        apnsService.sendBolusViaAPNS(payload: payload, origin: .phone) { success, errorMessage in
             DispatchQueue.main.async {
                 self.isLoading = false
                 if success {

@@ -24,8 +24,6 @@ struct LoopAPNSCarbsView: View {
     @State private var alertType: AlertType = .success
     @State private var otpTimeRemaining: Int? = nil
     @State private var showTOTPWarning = false
-    /// The treatments marker from when this screen opened.
-    @State private var origin = RemoteCommandOrigin.phoneScreenAppeared()
     private let otpPeriod: TimeInterval = 30
     private let timeAdjustmentStepMinutes = 5
     private let maxPastHours = 12
@@ -411,7 +409,7 @@ struct LoopAPNSCarbsView: View {
                     normalizeAbsorptionTime()
                 }
             }
-            .remoteCommandOrigin($origin)
+            .remoteCommandScreen(clear: clearEntered)
             .onAppear {
                 // Validate APNS setup
                 let apnsService = LoopAPNSService()
@@ -537,7 +535,17 @@ struct LoopAPNSCarbsView: View {
         showAlert = true
     }
 
+    /// Empties the amount, moves the time to now and closes the confirmation; returns whether an amount was entered.
+    private func clearEntered() -> Bool {
+        guard carbsAmount.doubleValue(for: .gram()) > 0 else { return false }
+        carbsAmount = HKQuantity(unit: .gram(), doubleValue: 0.0)
+        consumedDate = Date()
+        if alertType == .confirmation { showAlert = false }
+        return true
+    }
+
     private func sendCarbsConfirmed() {
+        guard carbsAmount.doubleValue(for: .gram()) > 0 else { return }
         isLoading = true
 
         // Extract OTP from QR code URL
@@ -572,7 +580,7 @@ struct LoopAPNSCarbsView: View {
         )
 
         let apnsService = LoopAPNSService()
-        apnsService.sendCarbsViaAPNS(payload: payload, origin: origin) { success, errorMessage in
+        apnsService.sendCarbsViaAPNS(payload: payload, origin: .phone) { success, errorMessage in
             DispatchQueue.main.async {
                 self.isLoading = false
                 if success {
