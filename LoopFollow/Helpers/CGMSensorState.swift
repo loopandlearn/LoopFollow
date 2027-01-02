@@ -6,7 +6,7 @@ import Foundation
 /// A CGM state without reliable glucose, as uploaded by Loop or Trio in a
 /// Nightscout note of the form "CGM: <state>". The state is the CGM kit's own
 /// name, for example "temporarySensorIssue", "warmup" or ".unknown(23)".
-struct CGMSensorState: Equatable {
+struct CGMSensorState: Equatable, Codable {
     /// The kit's name for the state.
     let name: String
     let date: Date
@@ -33,6 +33,55 @@ struct CGMSensorState: Equatable {
     /// The state and its time, e.g. "Temporary sensor issue at 22:33".
     var summary: String {
         "\(displayName) at \(date.formatted(date: .omitted, time: .shortened))"
+    }
+
+    /// Whether the sensor is warming up.
+    var isWarmup: Bool {
+        name == "warmup"
+    }
+
+    /// Whether the state ends the sensor session: the sensor, its session or
+    /// its transmitter failed, e.g. "sensorFailed", "sensorFailure11" or
+    /// "sessionFailedDueToTransmitterError".
+    var isSensorFailure: Bool {
+        ["sensorFail", "sessionFail", "transmitterFail", "sivFail"].contains { name.hasPrefix($0) }
+    }
+
+    /// When a warmup lasting `duration` ends; nil for any other state. The
+    /// warmup runs from the sensor start when one is known within `duration`
+    /// before the note, since the note is written at the first reading and
+    /// that can come well into the warmup. Otherwise it runs from the note.
+    func warmupEnd(duration: TimeInterval, sensorStart: Date?) -> Date? {
+        guard isWarmup else { return nil }
+        if let sensorStart, sensorStart <= date, date.timeIntervalSince(sensorStart) < duration {
+            return sensorStart.addingTimeInterval(duration)
+        }
+        return date.addingTimeInterval(duration)
+    }
+
+    /// The state for a notification or the Live Activity, which cannot count
+    /// down: a warmup still running reads "Warmup until 23:03", every other
+    /// state as `summary`.
+    func summary(warmupEnd: Date?, now: Date = Date()) -> String {
+        guard let warmupEnd, warmupEnd > now else { return summary }
+        return "\(displayName) until \(warmupEnd.formatted(date: .omitted, time: .shortened))"
+    }
+
+    /// The newest failure reported after the newest reading. Unlike `active`
+    /// it looks past a later state, such as the session ending after the
+    /// sensor failed. A warmup after the failure means a new sensor is
+    /// already in, so that failure is over.
+    static func latestFailure(in states: [CGMSensorState], latestBGDate: Date?) -> CGMSensorState? {
+        let failure = states
+            .filter { state in
+                guard state.isSensorFailure else { return false }
+                if let latestBGDate, state.date <= latestBGDate { return false }
+                return true
+            }
+            .max { $0.date < $1.date }
+        guard let failure else { return nil }
+        let replaced = states.contains { $0.isWarmup && $0.date > failure.date }
+        return replaced ? nil : failure
     }
 
     /// The newest state reported after the newest reading. A reading after a
@@ -89,5 +138,65 @@ struct CGMSensorState: Equatable {
         }
         guard let first = normalized.first, !first.isEmpty else { return name }
         return ([first.prefix(1).uppercased() + first.dropFirst()] + normalized.dropFirst()).joined(separator: " ")
+    }
+}
+
+/// How long a sensor warms up, by sensor model.
+enum CGMWarmup: Int, CaseIterable, Identifiable {
+    case thirtyMinutes = 30
+    case oneHour = 60
+    case twoHours = 120
+
+    var id: Int { rawValue }
+
+    var duration: TimeInterval {
+        TimeInterval(rawValue * 60)
+    }
+
+    var label: String {
+        switch self {
+        case .thirtyMinutes: return "30 min (Dexcom G7, ONE+, Stelo)"
+        case .oneHour: return "1 hour (Dexcom G7 15 Day)"
+        case .twoHours: return "2 hours (Dexcom G6, ONE)"
+        }
+    }
+
+    /// The warmup of the sensor an uploader names on its readings, e.g.
+    /// "Dexcom ONE+ DX02iR" or "Dexcom G6 8N1234" from Loop; nil when the
+    /// name does not say which sensor it is.
+    static func detect(device: String) -> CGMWarmup? {
+        let name = device.lowercased()
+        if name.contains("15 day") { return .oneHour }
+        if name.contains("one+") || name.contains("g7") || name.contains("stelo") { return .thirtyMinutes }
+        if name.contains("g6") || name.contains("g5") { return .twoHours }
+        return nil
+    }
+
+    /// The warmup to count down: the one chosen in settings, or with
+    /// Automatic (0 minutes) the one detected from `device`.
+    static func duration(settingMinutes: Int, device: String) -> TimeInterval? {
+        if settingMinutes > 0 { return TimeInterval(settingMinutes * 60) }
+        return detect(device: device)?.duration
+    }
+}
+
+extension CGMSensorState {
+    /// When the warmup ends, with the sensor warmup chosen in settings or
+    /// read from the readings; nil when neither says how long it lasts.
+    var warmupEnd: Date? {
+        guard let duration = CGMWarmup.duration(
+            settingMinutes: Storage.shared.sensorWarmupMinutes.value,
+            device: Storage.shared.cgmDeviceName.value
+        ) else { return nil }
+        let insertTime = Storage.shared.sageInsertTime.value
+        return warmupEnd(
+            duration: duration,
+            sensorStart: insertTime > 0 ? Date(timeIntervalSince1970: insertTime) : nil
+        )
+    }
+
+    /// `summary` for a notification or the Live Activity.
+    var currentSummary: String {
+        summary(warmupEnd: warmupEnd)
     }
 }

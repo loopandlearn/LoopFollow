@@ -29,6 +29,8 @@ struct AlarmData: Codable {
     let batteryHistory: [DataStructs.batteryStruct]
     let recentCarbs: [CarbSample]
     let dbSizePercentage: Double?
+    /// The newest sensor failure the CGM reported after the newest reading.
+    var sensorFailure: CGMSensorState?
     /// Unit the BG alarms compare in: `true` for mmol/L, `false` for mg/dL.
     /// `nil` (the default) uses the selected unit. Tests set it so they don't
     /// have to change `Storage.shared.units`.
@@ -100,6 +102,7 @@ extension AlarmData {
         parts.append("lastLoop=\(time(lastLoopTime)) sage=\(time(sageInsertTime)) cage=\(time(pumpInsertTime))")
         parts.append("override=\(time(latestOverrideStart))-\(time(latestOverrideEnd)) activeOverrideEnd=\(time(activeOverrideEnd))")
         parts.append("tempTarget=\(time(latestTempTargetStart))-\(time(latestTempTargetEnd)) activeTempTargetEnd=\(time(activeTempTargetEnd))")
+        parts.append("sensorFailure=\(sensorFailure.map { "\($0.name)@\(Self.dateTimeFormatter.string(from: $0.date))" } ?? "nil")")
         parts.append("expire=\(time(expireDate?.timeIntervalSince1970))")
         return parts.joined(separator: " ")
     }

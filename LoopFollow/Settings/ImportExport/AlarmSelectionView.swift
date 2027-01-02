@@ -217,6 +217,8 @@ struct AlarmSelectionRow: View {
             return "Future Carbs Alert"
         case .sensorChange:
             return "Sensor Change Alert"
+        case .sensorFailed:
+            return "Sensor Failed Alert"
         case .pumpChange:
             return "Pump Change Alert"
         case .pump:
