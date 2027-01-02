@@ -1,0 +1,131 @@
+name: Check access
+description: >
+  Checks the GH_PAT secret, and creates the private Match-Secrets repository if
+  it is missing. The job must set GH_PAT and GH_TOKEN.
+outputs:
+  has_workflow_permission:
+    description: "'true' if GH_PAT may update workflow files."
+    value: ${{ steps.access-token.outputs.has_workflow_permission }}
+runs:
+  using: composite
+  steps:
+    - name: Validate Access Token
+      id: access-token
+      shell: bash
+      run: |
+        # Validate Access Token
+
+        # Ensure that gh exit codes are handled when output is piped.
+        set -o pipefail
+
+        # Define patterns to validate the access token (GH_PAT) and distinguish between classic and fine-grained tokens.
+        GH_PAT_CLASSIC_PATTERN='^ghp_[a-zA-Z0-9]{36}$'
+        GH_PAT_FINE_GRAINED_PATTERN='^github_pat_[a-zA-Z0-9]{22}_[a-zA-Z0-9]{59}$'
+
+        # Validate Access Token (GH_PAT)
+        if [ -z "$GH_PAT" ]; then
+          failed=true
+          echo "::error::The GH_PAT secret is unset or empty. Set it and try again."
+        else
+          if [[ $GH_PAT =~ $GH_PAT_CLASSIC_PATTERN ]]; then
+            provides_scopes=true
+            echo "The GH_PAT secret is a structurally valid classic token."
+          elif [[ $GH_PAT =~ $GH_PAT_FINE_GRAINED_PATTERN ]]; then
+            echo "The GH_PAT secret is a structurally valid fine-grained token."
+          else
+            unknown_format=true
+            echo "The GH_PAT secret does not have a known token format."
+          fi
+
+          # Connect to GitHub with the token and keep the response headers.
+          # A rate-limited token gets HTTP 403, which is reported as a rate limit.
+          if headers=$(curl -sS -I -H "Authorization: token $GH_PAT" https://api.github.com | tr -d '\r'); then
+            status=$(awk 'NR == 1 { print $2 }' <<< "$headers")
+          else
+            status=""
+          fi
+          header() { { grep -i "^$1:" <<< "$headers" || true; } | head -n 1 | cut -d ' ' -f2-; }
+          scopes=$(header x-oauth-scopes)
+          rate_limit=$(header x-ratelimit-limit)
+          rate_remaining=$(header x-ratelimit-remaining)
+          rate_reset=$(header x-ratelimit-reset)
+          retry_after=$(header retry-after)
+
+          if [ -z "$status" ]; then
+            failed=true
+            echo "::error::Unable to reach GitHub to check the GH_PAT secret. This is usually a temporary network or GitHub problem. Check https://www.githubstatus.com and try again."
+          elif [[ $status == 403 || $status == 429 ]] && [[ $rate_remaining == 0 && -n $rate_reset ]]; then
+            # Primary rate limit: the token's GitHub account has used up its hourly API allowance.
+            failed=true
+            reset_time=$(date -u -d "@$rate_reset" '+%H:%M UTC' 2>/dev/null || date -u -r "$rate_reset" '+%H:%M UTC')
+            minutes=$(( (rate_reset - $(date -u +%s) + 59) / 60 ))
+            echo "::error::GitHub accepted the GH_PAT secret, but the GitHub account it belongs to has used up its hourly GitHub API allowance (${rate_limit:-5000} requests per hour). Other workflows, scripts or tools that use the same account count toward this allowance. Nothing needs to change in your secrets. Try again after $reset_time (in about $minutes min)."
+          elif [[ $status == 403 || $status == 429 ]] && [[ -n $retry_after ]]; then
+            # Secondary rate limit: too many requests in a short time.
+            failed=true
+            minutes=$(( (retry_after + 59) / 60 ))
+            echo "::error::GitHub is temporarily limiting requests made with the GH_PAT secret because too many were made in a short time. Nothing needs to change in your secrets. Try again in about $minutes min."
+          elif [[ ! $status =~ ^2 ]]; then
+            failed=true
+            if [ $unknown_format ]; then
+              echo "::error::Unable to connect to GitHub using the GH_PAT secret. Verify that it is set correctly (including the 'ghp_' or 'github_pat_' prefix) and try again."
+            else
+              echo "::error::Unable to connect to GitHub using the GH_PAT secret. Verify that the token exists and has not expired at https://github.com/settings/tokens. If necessary, regenerate or create a new token (and update the secret), then try again."
+            fi
+          elif [[ $scopes =~ workflow ]]; then
+            echo "The GH_PAT secret has repo and workflow permissions."
+            echo "has_workflow_permission=true" >> "$GITHUB_OUTPUT"
+          elif [[ $scopes =~ repo ]]; then
+            echo "The GH_PAT secret has repo (but not workflow) permissions."
+          elif [ $provides_scopes ]; then
+            failed=true
+            if [ -z "$scopes" ]; then
+              echo "The GH_PAT secret is valid and can be used to connect to GitHub, but it does not provide any permission scopes."
+            else
+              echo "The GH_PAT secret is valid and can be used to connect to GitHub, but it only provides the following permission scopes: $scopes"
+            fi
+            echo "::error::The GH_PAT secret is lacking at least the 'repo' permission scope required to access the Match-Secrets repository. Update the token permissions at https://github.com/settings/tokens (to include the 'repo' and 'workflow' scopes) and try again."
+          else
+            echo "The GH_PAT secret is valid and can be used to connect to GitHub, but it does not provide inspectable scopes. Assuming that the 'repo' and 'workflow' permission scopes required to access the Match-Secrets repository and perform automations are present."
+            echo "has_workflow_permission=true" >> "$GITHUB_OUTPUT"
+          fi
+        fi
+
+        # Exit unsuccessfully if secret validation failed.
+        if [ $failed ]; then
+          exit 2
+        fi
+
+    - name: Validate Match-Secrets
+      shell: bash
+      env:
+        OWNER: ${{ github.repository_owner }}
+      run: |
+        # Validate Match-Secrets
+
+        # Ensure that gh exit codes are handled when output is piped.
+        set -o pipefail
+
+        # If a Match-Secrets repository does not exist, attempt to create one.
+        if ! visibility=$(gh repo view $OWNER/Match-Secrets --json visibility | jq --raw-output '.visibility | ascii_downcase'); then
+          echo "A '$OWNER/Match-Secrets' repository could not be found using the GH_PAT secret. Attempting to create one..."
+
+          # Create a private Match-Secrets repository and verify that it exists and that it is private.
+          if gh repo create $OWNER/Match-Secrets --private >/dev/null && [ "$(gh repo view $OWNER/Match-Secrets --json visibility | jq --raw-output '.visibility | ascii_downcase')" == "private" ]; then
+            echo "Created a private '$OWNER/Match-Secrets' repository."
+          else
+            failed=true
+            echo "::error::Unable to create a private '$OWNER/Match-Secrets' repository. Create a private 'Match-Secrets' repository manually and try again. If a private 'Match-Secrets' repository already exists, verify that the token permissions of the GH_PAT are set correctly (or update them) at https://github.com/settings/tokens and try again."
+          fi
+        # Otherwise, if a Match-Secrets repository exists, but it is public, cause validation to fail.
+        elif [[ "$visibility" == "public" ]]; then
+          failed=true
+          echo "::error::A '$OWNER/Match-Secrets' repository was found, but it is public. Change the repository visibility to private (or delete it) and try again. If necessary, a private repository will be created for you."
+        else
+          echo "Found a private '$OWNER/Match-Secrets' repository to use."
+        fi
+
+        # Exit unsuccessfully if secret validation failed.
+        if [ $failed ]; then
+          exit 2
+        fi

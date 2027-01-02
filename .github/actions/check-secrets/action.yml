@@ -1,0 +1,73 @@
+name: Check secrets
+description: >
+  Checks the Apple secrets and MATCH_PASSWORD. Needs prepare-fastlane first.
+  The job must set the six secrets.
+runs:
+  using: composite
+  steps:
+    - name: Validate Fastlane Secrets
+      shell: bash
+      run: |
+        # Validate Fastlane Secrets
+
+        # Validate TEAMID
+        if [ -z "$TEAMID" ]; then
+          failed=true
+          echo "::error::The TEAMID secret is unset or empty. Set it and try again."
+        elif [ ${#TEAMID} -ne 10 ]; then
+          failed=true
+          echo "::error::The TEAMID secret is set but has wrong length. Verify that it is set correctly and try again."
+        elif ! [[ $TEAMID =~ ^[A-Z0-9]+$ ]]; then
+          failed=true
+          echo "::error::The TEAMID secret is set but invalid. Verify that it is set correctly (only uppercase letters and numbers) and try again."
+        fi
+
+        # Validate MATCH_PASSWORD
+        if [ -z "$MATCH_PASSWORD" ]; then
+          failed=true
+          echo "::error::The MATCH_PASSWORD secret is unset or empty. Set it and try again."
+        fi
+
+        # Ensure that fastlane exit codes are handled when output is piped.
+        set -o pipefail
+
+        # Validate FASTLANE_ISSUER_ID, FASTLANE_KEY_ID, and FASTLANE_KEY
+        FASTLANE_KEY_ID_PATTERN='^[A-Z0-9]+$'
+        FASTLANE_ISSUER_ID_PATTERN='^\{?[A-F0-9a-f]{8}-[A-F0-9a-f]{4}-[A-F0-9a-f]{4}-[A-F0-9a-f]{4}-[A-F0-9a-f]{12}\}?$'
+
+        if [ -z "$FASTLANE_ISSUER_ID" ] || [ -z "$FASTLANE_KEY_ID" ] || [ -z "$FASTLANE_KEY" ]; then
+          failed=true
+          [ -z "$FASTLANE_ISSUER_ID" ] && echo "::error::The FASTLANE_ISSUER_ID secret is unset or empty. Set it and try again."
+          [ -z "$FASTLANE_KEY_ID"    ] && echo "::error::The FASTLANE_KEY_ID secret is unset or empty. Set it and try again."
+          [ -z "$FASTLANE_KEY"       ] && echo "::error::The FASTLANE_KEY secret is unset or empty. Set it and try again."
+        elif [ ${#FASTLANE_KEY_ID} -ne 10 ]; then
+          failed=true
+          echo "::error::The FASTLANE_KEY_ID secret is set but has wrong length. Verify that you copied it correctly from the 'Keys' tab at https://appstoreconnect.apple.com/integrations/api and try again."
+        elif ! [[ $FASTLANE_KEY_ID =~ $FASTLANE_KEY_ID_PATTERN ]]; then
+          failed=true
+          echo "::error::The FASTLANE_KEY_ID secret is set but invalid. Verify that you copied it correctly from the 'Keys' tab at https://appstoreconnect.apple.com/integrations/api and try again."
+        elif ! [[ $FASTLANE_ISSUER_ID =~ $FASTLANE_ISSUER_ID_PATTERN ]]; then
+          failed=true
+          echo "::error::The FASTLANE_ISSUER_ID secret is set but invalid. Verify that you copied it correctly from the 'Keys' tab at https://appstoreconnect.apple.com/integrations/api and try again."
+        elif ! echo "$FASTLANE_KEY" | openssl pkcs8 -nocrypt >/dev/null; then
+          failed=true
+          echo "::error::The FASTLANE_KEY secret is set but invalid. Verify that you copied it correctly from the API Key file (*.p8) you downloaded and try again."
+        elif ! bundle exec fastlane validate_secrets 2>&1 | tee fastlane.log; then
+          if grep -q "Couldn't decrypt the repo" fastlane.log; then
+            failed=true
+            echo "::error::Unable to decrypt the Match-Secrets repository using the MATCH_PASSWORD secret. Verify that it is set correctly and try again."
+          elif grep -q "Your certificate .* is not valid" fastlane.log; then
+            echo "::notice::Your Distribution certificate is invalid or expired. Automated renewal of the certificate will be attempted."
+          elif grep -q "No code signing identity found" fastlane.log; then
+            echo "::notice::There is no Distribution certificate in Match-Secrets yet. This is normal for a new setup. '3. Create Certificates' or '4. Build LoopFollow' will create one."
+          elif grep -q -e "required agreement" -e "license agreement" fastlane.log; then
+            failed=true
+          else
+            echo "::warning::Fastlane could not complete the secrets check. See the Validate Fastlane Secrets step log for details."
+          fi
+        fi
+
+        # Exit unsuccessfully if secret validation failed.
+        if [ $failed ]; then
+          exit 2
+        fi
