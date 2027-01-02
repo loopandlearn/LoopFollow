@@ -32,6 +32,36 @@ esac
 
 cd "$CI_PRIMARY_REPOSITORY_PATH"
 
+# --- Automatic updates -----------------------------------------------------------------------------------------------
+# With the workflow environment variable AUTO_UPDATE = true, every build that runs first brings in what is new in the
+# upstream repository's branch of the same name, so nobody has to sync their fork. The upstream is the UPSTREAM_REPO the
+# GitHub build syncs from (loopandlearn/LoopFollow, or LoopFollow_Second or _Third in those copies). This changes only
+# the copy being built, never the fork. If the update can't be added, the build stops rather than build the fork's
+# older code.
+auto_update=$(echo "$AUTO_UPDATE" | tr "[:upper:]" "[:lower:]")
+if { [ "$auto_update" = true ] || [ "$auto_update" = 1 ]; } && [ -z "$AUTO_UPDATED" ]; then
+    upstream=$(sed -n 's/^ *UPSTREAM_REPO: *\([^ #]*\).*/\1/p' .github/workflows/build_LoopFollow.yml | head -n 1)
+    if [ -z "$upstream" ]; then
+        echo "error: Automatic updates are on, but UPSTREAM_REPO is missing from .github/workflows/build_LoopFollow.yml."
+        exit 1
+    fi
+    if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+        git fetch --unshallow origin
+    fi
+    if ! git fetch "https://github.com/$upstream.git" "refs/heads/$CI_BRANCH"; then
+        echo "error: Automatic updates are on, but $upstream's branch '$CI_BRANCH' could not be downloaded. Try again later. If it keeps failing, check that the branch is main or dev."
+        exit 1
+    fi
+    if ! git -c user.name="Xcode Cloud" -c user.email=xcode-cloud@localhost merge --no-edit FETCH_HEAD; then
+        echo "error: Automatic updates are on, but your fork's own changes conflict with $upstream's $CI_BRANCH branch. Sync your fork on GitHub and fix the conflicts, or turn automatic updates off."
+        exit 1
+    fi
+    echo "Xcode Cloud: building with the latest $upstream $CI_BRANCH: $(git rev-parse --short FETCH_HEAD)"
+    # The update may have changed this script, so continue with the new one.
+    export AUTO_UPDATED=1
+    exec sh ci_scripts/ci_post_clone.sh
+fi
+
 # --- Team ID ---------------------------------------------------------------------------------------------------------
 # The GitHub build hands the team ID to Fastlane as the TEAMID secret. Xcode Cloud knows the team the workflow belongs
 # to (CI_TEAM_ID), so nothing has to be set up or committed. Config.xcconfig includes LoopFollowConfigOverride.xcconfig,
